@@ -88,8 +88,10 @@ jobs:
     name: Release maken
     needs: build
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !contains(github.event.head_commit.message, '[skip release]')
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip release]'))
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: write

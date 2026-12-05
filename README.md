@@ -4,7 +4,7 @@ Laad een spel en druk op **Insert** om het muisgestuurde menu te openen of te sl
 De trainer laadt automatisch via UE4SS wanneer je de game vanuit Steam start.
 
 - **Speler** — stamina, debug-cloaking, vliegen zonder botsingen, hogere sprongen, loopsnelheid, Gregory-sprint, bescherming tegen gewone schade, experimentele jumpscarebescherming, zwaartekracht en luchtbesturing.
-- **Uitrusting** — overzichtelijke keuzelijst met Fazblaster-lading, FazCam-flitsen, zaklamp en Fazwatch; selecteer een item en vul het aan. F8 vult de gekozen uitrusting aan. Daarnaast automatisch bijvullen en oneindige Fazblaster-lading.
+- **Uitrusting** — overzichtelijke keuzelijst met Fazblaster-lading, FazCam-flitsen, zaklamp en Fazwatch; selecteer een item en vul het aan. De Fazblaster- en FazCam-lading zijn ook handmatig instelbaar; F8 vult de gekozen uitrusting aan. Daarnaast automatisch bijvullen en oneindige Fazblaster-lading.
 - **Freddy** — batterij, oneindige energie, sneller rennen, upgrades, oproepen, in- en uitstappen en laadstations.
 - **Wereld** — opgeslagen locaties met naam, bestemmingen bij geladen beveiligingscamera's, nabije deuren, spelklok, verhaaluur, slow motion en vrije camera met F6 om terug te keren.
 - **Camera's** — zoek geladen beveiligingscamera's en open hun feed. F7 sluit de feed.

@@ -1,0 +1,126 @@
+name: CI en release
+
+# Elke push en pull request: controles + installer bouwen.
+# Push naar main met een nieuwe versie in VERSION: automatisch een GitHub Release.
+
+on:
+  push:
+    branches: [main]
+    tags-ignore: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Controles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lua 5.4 installeren
+        run: sudo apt-get update -q && sudo apt-get install -y -q lua5.4
+
+      - name: Lua controleren (syntax, globals, tikfouten)
+        shell: pwsh
+        run: ./scripts/check-lua.ps1 -Luac luac5.4
+
+      - name: Versie en bestanden controleren
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION '$v' is geen MAJOR.MINOR.PATCH" }
+          foreach ($f in 'LICENSE','README.md','deps.json','FnafSBTrainer/enabled.txt','FnafSBTrainer/Scripts/main.lua',
+                         'third_party/licenses/UE4SS-LICENSE.txt','third_party/licenses/ModMenu-LICENSE.txt') {
+            if (-not (Test-Path $f)) { throw "Ontbreekt: $f" }
+          }
+          Get-Content deps.json -Raw | ConvertFrom-Json | Out-Null
+          Write-Host "Versie $v OK"
+
+  build:
+    name: Installer bouwen
+    needs: check
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: version
+        shell: pwsh
+        run: "\"version=$((Get-Content VERSION -Raw).Trim())\" >> $env:GITHUB_OUTPUT"
+
+      - name: Inno Setup installeren
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Bouwen (download UE4SS + ModMenu, controleer SHA256, maak Setup.exe)
+        shell: pwsh
+        run: ./scripts/build.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FnafSBTrainer-${{ steps.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Release maken
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bestaat deze versie al?
+        id: tag
+        run: |
+          tag="v${{ needs.build.outputs.version }}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$tag bestaat al; geen nieuwe release. Verhoog VERSION om te releasen."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.tag.outputs.exists == 'false'
+        with:
+          name: FnafSBTrainer-${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: GitHub Release publiceren
+        if: steps.tag.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          cat > notes.md <<EOF
+          ## Installeren
+          1. Download **FnafSBTrainer-Setup-${{ needs.build.outputs.version }}.exe** hieronder.
+          2. Dubbelklik. Geeft Windows SmartScreen een waarschuwing: *Meer informatie* > *Toch uitvoeren*.
+          3. De installer vindt je Steam-map zelf en installeert UE4SS, ModMenu en de trainer.
+          4. Start de game via Steam, laad een save en druk op **Insert**.
+
+          Heb je UE4SS al? Dan kun je ook alleen \`FnafSBTrainer-${{ needs.build.outputs.version }}-mod.zip\` uitpakken in \`ue4ss/Mods\`.
+          Controleer downloads eventueel met \`SHA256SUMS.txt\`.
+          EOF
+          gh release create "$tag" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "FNAF Security Breach Trainer $tag" \
+            --notes-file notes.md \
+            --generate-notes

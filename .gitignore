@@ -1,0 +1,6 @@
+/build/
+/dist/
+*.zip
+# Persoonlijke game-instellingen en screenshots met game-branding
+GameUserSettings*.ini
+Menu.png

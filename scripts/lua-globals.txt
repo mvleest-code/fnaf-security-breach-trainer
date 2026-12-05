@@ -1,0 +1,54 @@
+# Globale namen die de trainer mag lezen. Een nieuwe naam die hier niet staat
+# laat de CI falen, zodat tikfouten niet pas in de game opvallen.
+
+# Lua 5.4 standaard
+_G
+assert
+error
+ipairs
+next
+pairs
+pcall
+xpcall
+print
+require
+select
+setmetatable
+getmetatable
+rawget
+rawset
+tonumber
+tostring
+type
+unpack
+io
+math
+os
+package
+string
+table
+utf8
+coroutine
+
+# UE4SS Lua-API
+ExecuteAsync
+ExecuteInGameThread
+ExecuteWithDelay
+FName
+FText
+FindAllOf
+FindFirstOf
+FindObject
+IsKeyBindRegistered
+Key
+LoopAsync
+LoopInGameThreadWithDelay
+ModifierKey
+NotifyOnNewObject
+RegisterConsoleCommandHandler
+RegisterCustomEvent
+RegisterHook
+RegisterKeyBind
+StaticConstructObject
+StaticFindObject
+UnregisterHook

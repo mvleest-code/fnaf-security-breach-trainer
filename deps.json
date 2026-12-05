@@ -1,0 +1,14 @@
+{
+  "ue4ss": {
+    "version": "v4.0.0",
+    "url": "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip",
+    "sha256": "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45",
+    "license": "MIT"
+  },
+  "modmenu": {
+    "version": "v1.4.0",
+    "url": "https://github.com/mattdavida/ue4ss-ModMenu/releases/download/v1.4.0/ModMenu.zip",
+    "sha256": "ba3856316417aa8dacf7b5242bba22346fe64e5cee1dcdebcb9bb0a08521c1f5",
+    "license": "MIT"
+  }
+}

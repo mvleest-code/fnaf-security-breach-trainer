@@ -1,0 +1,17 @@
+FNAF Security Breach Trainer - by mvleest-code
+
+This installer puts three things in your game folder:
+  - UE4SS v4.0.0 (mod loader, MIT license, github.com/UE4SS-RE/RE-UE4SS)
+  - ModMenu v1.4.0 (menu library, MIT license, github.com/mattdavida/ue4ss-ModMenu)
+  - the trainer itself
+
+Already using UE4SS? Your own UE4SS settings and mod list are kept.
+
+Please note:
+  - This is a fan-made mod, not made by or affiliated with Steel Wool Studios or ScottGames.
+  - Use at your own risk. Some options (items, progress) end up in your save:
+    back up your saves first or use a test save.
+  - Tested with Steam build 11904663. A game update may temporarily break the trainer.
+  - The in-game menu is in Dutch.
+
+Uninstall via Windows Settings > Apps > FNAF Security Breach Trainer.

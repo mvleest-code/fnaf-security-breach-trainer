@@ -51,7 +51,7 @@ Getest met Steam-build 11904663 (Unreal Engine 4.27). De trainer uitschakelen ka
 - `scripts/check-lua.ps1` controleert syntax, onbedoelde globale variabelen en tikfouten in globale namen (toegestane namen: `scripts/lua-globals.txt`).
 - `scripts/build.ps1` downloadt UE4SS en ModMenu (versies en SHA256 in `deps.json`) en bouwt `dist/FnafSBTrainer-Setup-<versie>.exe`. Vereist [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 - Elke push en pull request draait de controles en bouwt de installer in GitHub Actions.
-- **Release maken:** verhoog het nummer in `VERSION` en push naar `main`. De workflow maakt dan zelf tag `v<versie>` en een GitHub Release met de installer.
+- **Releases gaan automatisch:** elke push naar `main` die door de controles komt, wordt een nieuwe GitHub Release met de installer. `VERSION` bevat `MAJOR.MINOR` (bv. `1.0`); het laatste cijfer telt de workflow zelf op (v1.0.1, v1.0.2, …). Zet `VERSION` op `1.1` voor een grotere stap. Geen release voor een push: zet `[skip release]` in het commitbericht.
 
 ## Licentie en disclaimer
 

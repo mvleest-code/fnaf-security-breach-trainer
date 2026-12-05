@@ -1,7 +1,9 @@
 name: CI en release
 
 # Elke push en pull request: controles + installer bouwen.
-# Push naar main met een nieuwe versie in VERSION: automatisch een GitHub Release.
+# Elke push naar main: automatisch een nieuwe GitHub Release.
+#   VERSION bevat MAJOR.MINOR (bv. 1.0); het laatste cijfer telt de workflow zelf op
+#   (v1.0.0, v1.0.1, ...). Geen release voor een push: zet [skip release] in het commitbericht.
 
 on:
   push:
@@ -13,9 +15,10 @@ on:
 permissions:
   contents: read
 
+# Pushes naar main lopen na elkaar, zodat twee releases nooit hetzelfde nummer krijgen.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -35,7 +38,7 @@ jobs:
         shell: pwsh
         run: |
           $v = (Get-Content VERSION -Raw).Trim()
-          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION '$v' is geen MAJOR.MINOR.PATCH" }
+          if ($v -notmatch '^\d+\.\d+$') { throw "VERSION '$v' moet MAJOR.MINOR zijn (bv. 1.0)" }
           foreach ($f in 'LICENSE','README.md','deps.json','FnafSBTrainer/enabled.txt','FnafSBTrainer/Scripts/main.lua',
                          'third_party/licenses/UE4SS-LICENSE.txt','third_party/licenses/ModMenu-LICENSE.txt') {
             if (-not (Test-Path $f)) { throw "Ontbreekt: $f" }
@@ -51,10 +54,18 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags nodig om het volgende versienummer te bepalen
 
-      - id: version
-        shell: pwsh
-        run: "\"version=$((Get-Content VERSION -Raw).Trim())\" >> $env:GITHUB_OUTPUT"
+      - name: Versie bepalen
+        id: version
+        shell: bash
+        run: |
+          base=$(tr -d ' \r\n' < VERSION)
+          last=$(git tag -l "v$base.*" | sed "s/^v$base\.//" | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
+          if [ -z "$last" ]; then patch=0; else patch=$((last + 1)); fi
+          echo "version=$base.$patch" >> "$GITHUB_OUTPUT"
+          echo "Versie: $base.$patch"
 
       - name: Inno Setup installeren
         shell: pwsh
@@ -65,7 +76,7 @@ jobs:
 
       - name: Bouwen (download UE4SS + ModMenu, controleer SHA256, maak Setup.exe)
         shell: pwsh
-        run: ./scripts/build.ps1
+        run: ./scripts/build.ps1 -Version ${{ steps.version.outputs.version }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -76,39 +87,24 @@ jobs:
   release:
     name: Release maken
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !contains(github.event.head_commit.message, '[skip release]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Bestaat deze versie al?
-        id: tag
-        run: |
-          tag="v${{ needs.build.outputs.version }}"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::$tag bestaat al; geen nieuwe release. Verhoog VERSION om te releasen."
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/download-artifact@v4
-        if: steps.tag.outputs.exists == 'false'
         with:
           name: FnafSBTrainer-${{ needs.build.outputs.version }}
           path: dist
 
       - name: GitHub Release publiceren
-        if: steps.tag.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          tag="${{ steps.tag.outputs.tag }}"
+          tag="v${{ needs.build.outputs.version }}"
           cat > notes.md <<EOF
           ## Installeren
           1. Download **FnafSBTrainer-Setup-${{ needs.build.outputs.version }}.exe** hieronder.

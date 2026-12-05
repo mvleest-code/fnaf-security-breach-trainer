@@ -21,7 +21,11 @@ $cache = Join-Path $build 'cache'
 $stage = Join-Path $build 'stage'
 $dist  = Join-Path $root 'dist'
 
-if (-not $Version) { $Version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim() }
+if (-not $Version) {
+    # VERSION bevat MAJOR.MINOR; de CI telt het laatste cijfer op. Lokaal bouwen we .0.
+    $Version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
+    if ($Version -match '^\d+\.\d+$') { $Version += '.0' }
+}
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Ongeldige versie '$Version' (verwacht MAJOR.MINOR.PATCH)." }
 
 if (-not $Iscc) {

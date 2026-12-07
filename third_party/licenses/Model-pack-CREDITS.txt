@@ -8,10 +8,27 @@ MP5 A2 model
   Changes: only the gun and magazine meshes are used; scaled, rotated and
   re-textured for Unreal Engine 4 (smaller textures, own material instances).
 
+G17 Gen 5 model
+  "G17 Gen 5 Handgun + Olight - NSW Police Force" by 8sianDude (haoliu95)
+  https://sketchfab.com/3d-models/g17-gen-5-handgun-olight-nsw-police-force-0200c248eba14385ad2bee8d4dc4e586
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Changes: only the pistol, the inserted magazine and the weapon light are used
+  (the two spare magazines are left out); scaled, rotated and re-textured for
+  Unreal Engine 4 (smaller textures, own material instances).
+
+FN Ballista sniper rifle model
+  "FN Ballista Sniper Rifle" by Yevhen Avramenko (naprimerjenya)
+  https://sketchfab.com/3d-models/fn-ballista-sniper-rifle-49aa8bfa6efb4f0798708540cd4c9f4a
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Changes: scaled and re-textured for Unreal Engine 4 (smaller textures, own
+  material instances).
+
 Gunshot sounds (S_Shot9mm_A, S_Shot9mm_B)
   From "The Free Firearm Sound Library" (OpenGameArt.org)
   License: CC0 1.0 Universal (public domain)
   Changes: single shots cut from Walther PPQ recordings, normalized, saturated.
 
-Everything else in the pack (muzzle flash, lens glow, pistol model, HUD icon)
+Everything else in the pack (muzzle flash, lens glow, test pistol model, HUD icon)
 was made for this trainer and falls under the trainer's MIT license.

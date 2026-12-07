@@ -4558,9 +4558,8 @@ end
 do
     local enabled = false
     local model = nil -- { skin, gun, world, parts = { { actor, comp, def } }, key }
-    local bubbles = {}
     local hiddenMeshes, hiddenShadows = {}, {}
-    local firing, squeeze, nextBubble, loggedSounds = false, 0, 0, false
+    local firing, squeeze, loggedSounds = false, 0, false
 
     local function color(r, g, b) return { r, g, b } end
     local yellow, orange, red, black = color(1, .82, .08), color(1, .45, .05), color(.9, .05, .04), color(.02, .02, .025)
@@ -4652,13 +4651,20 @@ do
             part("Cube", -4, -2.35, 1, .012, .002, .012, red, 0, 0, 0, "recoil"),
             part("Cube", -4, 2.35, 1, .012, .002, .012, red, 0, 0, 0, "recoil"),
         },
-        bubbles = {
-            part("Cube", 6, 0, 0, .22, .08, .1, color(.65, .2, .95)),
-            part("Cylinder", 22, 0, 2, .06, .06, .14, color(.1, .85, .95), 90),
-            part("Cylinder", 29.5, 0, 2, .12, .12, .015, color(1, .9, .1), 90, 0, 0, "ring"),
-            part("Sphere", 3, 0, 8.5, .09, .09, .09, color(.25, .55, 1)),
-            part("Cube", -3, 0, -8, .05, .06, .14, color(1, .35, .7), -15),
-            part("Cube", 3, 0, -6.5, .02, .015, .05, color(1, .9, .1), 20),
+        -- Zware sniper (reservemodel als het modelpakket ontbreekt): lange loop met demper,
+        -- kijker op de kast, kolf, greep en magazijn.
+        sniper = {
+            part("Cube", 2, 0, 0, .34, .05, .07, gunMetal, 0, 0, 0, "recoil"),
+            part("Cylinder", 40, 0, 1.5, .022, .022, .46, gunMetal, 90, 0, 0, "recoil"),
+            part("Cylinder", 68, 0, 1.5, .034, .034, .13, gunGrip, 90, 0, 0, "recoil"),
+            part("Cylinder", 2, 0, 8, .028, .028, .34, gunGrip, 90, 0, 0, "recoil"),
+            part("Cylinder", 17, 0, 8, .04, .04, .05, gunGrip, 90, 0, 0, "recoil"),
+            part("Cube", -4, 0, 5, .02, .02, .05, gunMetal, 0, 0, 0, "recoil"),
+            part("Cube", 8, 0, 5, .02, .02, .05, gunMetal, 0, 0, 0, "recoil"),
+            part("Cube", -30, 0, -1.5, .28, .04, .09, gunGrip, -4, 0, 0, "recoil"),
+            part("Cube", -10, 0, -8, .035, .032, .1, gunGrip, -15, 0, 0, "recoil"),
+            part("Cube", 6, 0, -6, .06, .03, .07, gunMetal, 0, 0, 0, "recoil"),
+            part("Cube", 0, 0, -5, .06, .012, .008, gunMetal, 0, 0, 0, "recoil"),
         },
         roll = {
             part("Cylinder", 8, 0, 0, .08, .075, .22, color(.8, .48, .17), 90, 0, 0, "body"),
@@ -4677,7 +4683,7 @@ do
         part("Cube", -3, 0, -5, .04, .03, .11, gunGrip, -19, 0, 0, "recoil"),
         part("Cube", 2, 0, -2.6, .05, .008, .008, gunGrip, 0, 0, 0, "recoil"),
     }
-    local order = { "off", "chicken", "brush", "cat", "bubbles", "roll", "smg", "glock" }
+    local order = { "off", "chicken", "brush", "cat", "sniper", "roll", "smg", "glock" }
 
     -- Echte 3D-modellen: de vormen worden hier uitgerekend (gladde buizen langs een kromme lijn,
     -- afgeronde blokken, ringen, honderden borstelharen) en als ProceduralMeshComponent getekend.
@@ -5088,22 +5094,6 @@ do
             return { part(frame, "recoil"), part(slide, "slide") }
         end
 
-        function builders.bubbles()
-            local m = new()
-            blob(m, { .62, .22, .92 }, 5, 0, 1, 9, 3.2, 4.2, nil, .55, .55)
-            tube(m, { .1, .82, .95 }, { { 13, 0, 1.8, 2, 2 }, { 20, 0, 1.8, 1.6, 1.6 }, { 21, 0, 1.8, 1.8, 1.8 } }, { nv = 18 })
-            tube(m, { .45, .75, 1 }, { { 1, 0, 4.5, 2.8, 2.8 }, { 1, 0, 10, 2.8, 2.8 } }, { ref = { 1, 0, 0 }, nv = 20 })
-            blob(m, { 1, .35, .7 }, 1, 0, 10.4, 3, 3, 1.1, nil, .5, 1)
-            tube(m, { 1, .35, .7 }, smooth({ { -1.5, 0, -2, 2, 1.6 }, { -3.2, 0, -8, 2.1, 1.7 }, { -4.6, 0, -11.5, 2, 1.6 } }, 3),
-                { ref = { 0, 1, 0 }, e = .6, nv = 18 })
-            blob(m, { 1, .35, .7 }, -4.8, 0, -11.9, 2, 1.6, .5, { -17, 0, 0 })
-            tube(m, { 1, .9, .1 }, { { 3, 0, -2.8, .5, .45 }, { 2.6, 0, -5.4, .45, .4 } }, { nv = 10 })
-            for _, s in ipairs({ -1, 1 }) do blob(m, { .25, .55, 1 }, 8, 3.1 * s, 2.5, .9, .3, .9) end
-            local ring = new()
-            torus(ring, { 1, .9, .1 }, 0, 0, 0, 3.4, .5, nil, 32, 10)
-            return { part(m, nil), part(shift(ring, 23.5, 0, 1.8), "pulse", 23.5, 0, 1.8) }
-        end
-
         local cache = {}
         return {
             has = function(skin) return builders[skin] ~= nil end,
@@ -5117,8 +5107,22 @@ do
     -- Echte modellen (met texturen) uit FnafSBTrainer_P.pak in Content/Paks/~mods. Staat het pak
     -- er niet, dan valt elke skin terug op het eigen 3D-model hierboven.
     procState.pak = {
-        -- De OBJ-import zette "omhoog" op +Y: 90 graden terugrollen.
-        glock = { path = "/Game/Mods/FnafSBTrainer/SM_TestGlock/SM_TestGlock.SM_TestGlock", tag = "recoil", roll = 90, rate = .15 },
+        -- G17 Gen 5 met Olight-lamp (zie Model-pack-CREDITS.txt). Het model is in mm en de loop
+        -- wijst naar +Y: -90 graden draaien, schaal 0,11 (ca. 20 cm), slede op de plek van het
+        -- eigen pistoolmodel.
+        glock = { paths = { "/Game/Mods/FnafSBTrainer/SM_G17/g17gen5_nsw_police_force_g17_gen5.g17gen5_nsw_police_force_g17_gen5",
+            "/Game/Mods/FnafSBTrainer/SM_G17/g17gen5_nsw_police_force_mag_full.g17gen5_nsw_police_force_mag_full",
+            "/Game/Mods/FnafSBTrainer/SM_G17/g17gen5_nsw_police_force_body_low.g17gen5_nsw_police_force_body_low" },
+            tag = "recoil", yaw = -90, scale = .11, x = 4.5, z = -9.7, rate = .15,
+            flash = { x = 15, z = 1.9, size = 6 },
+            sounds = { "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_A.S_Shot9mm_A",
+                "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_B.S_Shot9mm_B" }, volume = 2.5, impact = true },
+        -- FN Ballista (zie Model-pack-CREDITS.txt), op toets 7. Model in cm (148 cm met demper),
+        -- loop naar +X: schaal 0,55 en de pistoolgreep (X -42, Z 8 in het model) naar de hand.
+        sniper = { path = "/Game/Mods/FnafSBTrainer/SM_Ballista/SM_Ballista.SM_Ballista", tag = "recoil",
+            scale = .55, x = 18, z = -12.4, rate = 1, flash = { x = 58, z = 3, size = 18 },
+            sounds = { "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_A.S_Shot9mm_A",
+                "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_B.S_Shot9mm_B" }, volume = 4, impact = true },
         -- MP5 A2 door Gintoki1234 (CC BY 4.0). Loop wijst naar -Y en is 80 cm lang: 90 graden
         -- draaien, verkleinen en de pistoolgreep naar de hand schuiven.
         smg = { paths = { "/Game/Mods/FnafSBTrainer/SM_MP5/MP5_A2_MP5_A2.MP5_A2_MP5_A2",
@@ -5793,12 +5797,6 @@ do
         model = nil
         showGun(true)
     end
-    local function clearBubbles()
-        for _, bubble in ipairs(bubbles) do
-            if valid(bubble.actor) then pcall(function() bubble.actor:K2_DestroyActor() end) end
-        end
-        bubbles = {}
-    end
 
     local function settings()
         return (tonumber(menu.Get("blasterSkin", "size")) or 100) / 100,
@@ -6009,49 +6007,6 @@ do
         print(("[FnafSBTrainer] Skin sound candidates: %s\n"):format(#hits > 0 and table.concat(hits, ", ") or "none"))
     end
 
-    local function cameraForward(controller)
-        local camera = controller.PlayerCameraManager
-        local eye, rotation = camera:GetCameraLocation(), camera:GetCameraRotation()
-        local pitch, yaw = math.rad(rotation.Pitch), math.rad(rotation.Yaw)
-        return eye, { X = math.cos(pitch) * math.cos(yaw), Y = math.cos(pitch) * math.sin(yaw), Z = math.sin(pitch) }
-    end
-
-    local pastel = { color(.6, .95, 1), color(1, .7, .95), color(.8, .75, 1), color(.75, 1, .8), color(1, 1, .7) }
-    local function blowBubble(world, controller)
-        if #bubbles >= 30 then return end
-        local eye, forward = cameraForward(controller)
-        local actor, comp = spawnShape(world, "Sphere", pastel[math.random(#pastel)])
-        local start = { X = eye.X + forward.X * 70, Y = eye.Y + forward.Y * 70, Z = eye.Z + forward.Z * 70 - 12 }
-        actor:K2_SetActorLocation(start, false, {}, false)
-        local speed = 180 + math.random() * 120
-        bubbles[#bubbles + 1] = { actor = actor, comp = comp, born = os.clock(), size = .04 + math.random() * .06,
-            pos = start, phase = math.random() * 6.28,
-            velocity = { X = forward.X * speed + (math.random() - .5) * 60, Y = forward.Y * speed + (math.random() - .5) * 60,
-                Z = forward.Z * speed + 25 } }
-    end
-    local function updateBubbles(dt)
-        local now = os.clock()
-        for index = #bubbles, 1, -1 do
-            local bubble = bubbles[index]
-            local age = now - bubble.born
-            if age > 3.5 or not valid(bubble.actor) then
-                if valid(bubble.actor) then pcall(function() bubble.actor:K2_DestroyActor() end) end
-                table.remove(bubbles, index)
-            else
-                local v = bubble.velocity
-                v.X, v.Y, v.Z = v.X * .985, v.Y * .985, v.Z * .985 + 12 * dt
-                local p = bubble.pos
-                p.X, p.Y = p.X + v.X * dt + math.sin(now * 3 + bubble.phase) * .4, p.Y + v.Y * dt + math.cos(now * 2.5 + bubble.phase) * .4
-                p.Z = p.Z + v.Z * dt
-                pcall(function()
-                    bubble.actor:K2_SetActorLocation(p, false, {}, false)
-                    local grow = bubble.size * math.min(1, .4 + age * 1.5) * (1 + .06 * math.sin(now * 9 + bubble.phase))
-                    bubble.actor:SetActorScale3D({ X = grow, Y = grow, Z = grow * .94 })
-                end)
-            end
-        end
-    end
-
     local function triggerDown(controller)
         local ok, down = pcall(function()
             return controller:IsInputKeyDown({ KeyName = FName("LeftMouseButton") })
@@ -6065,7 +6020,6 @@ do
         local now = os.clock()
         local dt = math.min(.1, now - last)
         last = now
-        if #bubbles > 0 then pcall(updateBubbles, dt) end
         if not enabled then return end
         local ready, pawn, controller = pcall(player)
         if not ready or not gameReady() then return end
@@ -6171,10 +6125,6 @@ do
         end
         model.flashOn = now < (model.flashUntil or 0)
         firing = down
-        if skin == "bubbles" and down and now >= nextBubble then
-            nextBubble = now + .07
-            pcall(blowBubble, world, controller)
-        end
         squeeze = math.max(0, squeeze - dt * (rate and 14 or 6))
         local wag = math.sin(now * (down and 14 or 3)) * (down and 35 or 12)
         local size, ox, oy, oz = settings()
@@ -6185,7 +6135,6 @@ do
         enabled = show
         if not show then
             clearModel()
-            clearBubbles()
         end
     end
 
@@ -6210,7 +6159,7 @@ do
             { label = "Rubber chicken (squeezes when you fire)", value = "chicken" },
             { label = "Toilet brush", value = "brush" },
             { label = "Black cat (swishes its tail)", value = "cat" },
-            { label = "Bubble gun (blows bubbles)", value = "bubbles" },
+            { label = "Heavy sniper rifle (kicks back when you fire)", value = "sniper" },
             { label = "Brabant sausage roll", value = "roll" },
             { label = "Submachine gun (kicks back when you fire)", value = "smg" },
             { label = "Pistol, Glock style (the slide kicks back when you fire)", value = "glock" },
@@ -6221,7 +6170,7 @@ do
     RegisterKeyBind(Key.J, function() ExecuteInGameThread(function() pcall(cycle) end) end)
     -- L: wapenlamp onder de MP5 aan/uit.
     RegisterKeyBind(Key.L, function() procState.lampOn = not procState.lampOn end)
-    -- Cijfertoetsen: 4 kip, 5 wc-borstel, 6 kat, 7 bellenblaas, 8 worstenbroodje, 9 machinepistool,
+    -- Cijfertoetsen: 4 kip, 5 wc-borstel, 6 kat, 7 sniper, 8 worstenbroodje, 9 machinepistool,
     -- 0 Glock. Dezelfde toets nog eens: terug naar de gewone Fazblaster.
     laser.choose = function(skin)
         if (menu.Get("blasterSkin", "skin") or "off") == skin and enabled then
@@ -6235,7 +6184,7 @@ do
         end
     end
     ;(function()
-        for keyName, skin in pairs({ FOUR = "chicken", FIVE = "brush", SIX = "cat", SEVEN = "bubbles", EIGHT = "roll",
+        for keyName, skin in pairs({ FOUR = "chicken", FIVE = "brush", SIX = "cat", SEVEN = "sniper", EIGHT = "roll",
             NINE = "smg", ZERO = "glock" }) do
             if Key[keyName] then
                 RegisterKeyBind(Key[keyName], function() ExecuteInGameThread(function() pcall(laser.choose, skin) end) end)
@@ -7723,7 +7672,7 @@ do
         { "aimAssist", "range", 2, 30 }, { "aimAssist", "cone", 10, 180 }, { "aimAssist", "speed", 1, 10 },
         { "vision", "strength", 1, 8 }, { "vision", "range", 5, 60 }, { "vision", "palette", { "whiteHot", "ironbow", "rainbow" } },
         { "rapidFire", "rate", 1, 20 }, { "blasterScope", "zoom", 2, 20 }, { "blasterScope", "vision", { "off", "night", "thermal" } },
-        { "blasterSkin", "skin", { "off", "chicken", "brush", "cat", "bubbles", "roll", "smg", "glock" } }, { "blasterSkin", "size", 50, 200 },
+        { "blasterSkin", "skin", { "off", "chicken", "brush", "cat", "sniper", "roll", "smg", "glock" } }, { "blasterSkin", "size", 50, 200 },
         { "blasterSkin", "x", -40, 40 }, { "blasterSkin", "y", -40, 40 }, { "blasterSkin", "z", -40, 40 },
         { "flashlightBoost", "brightness", 100, 500 }, { "flashlightBoost", "range", 100, 300 }, { "flashlightBoost", "cone", 0, 80 },
     }

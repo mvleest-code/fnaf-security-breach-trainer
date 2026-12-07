@@ -72,9 +72,18 @@ New-Item -ItemType Directory -Force -Path $docs | Out-Null
 Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'LICENSE') $docs
 Copy-Item (Join-Path $root 'third_party\licenses\*') $docs
 
+# --- Modelpakket (pak-mod voor Content\Paks\~mods) ------------------------------
+$pak = Join-Path $root 'paks\FnafSBTrainer_P.pak'
+if (-not (Test-Path $pak)) { throw 'Ontbreekt: paks\FnafSBTrainer_P.pak (modelpakket).' }
+$paks = Join-Path $stage 'paks'
+New-Item -ItemType Directory -Force -Path $paks | Out-Null
+Copy-Item $pak $paks
+
 # --- Losse mod-zip (voor wie UE4SS al heeft) ----------------------------------
 $modZip = Join-Path $dist ("FnafSBTrainer-{0}-mod.zip" -f $Version)
 Compress-Archive -Path $trainer -DestinationPath $modZip
+# Het modelpakket ook los, voor wie de mod-zip gebruikt (in fnaf9\Content\Paks\~mods zetten).
+Copy-Item $pak $dist
 
 # --- Setup.exe -----------------------------------------------------------------
 & $Iscc /Q "/DAppVersion=$Version" "/DStage=$stage" "/O$dist" (Join-Path $root 'installer\FnafSBTrainer.iss')

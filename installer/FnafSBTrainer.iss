@@ -75,6 +75,8 @@ Type: filesandordirs; Name: "{#ModDir}\Scripts"
 {#ModMenuFiles} uninsneveruninstall; Check: ModMenuForeign
 ; De trainer zelf
 Source: "{#Stage}\trainer\FnafSBTrainer\*"; DestDir: "{#ModDir}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; Modelpakket (MP5, mondingsvuur, schotgeluid, iconen) als pak-mod van de game
+Source: "{#Stage}\paks\FnafSBTrainer_P.pak"; DestDir: "{app}\fnaf9\Content\Paks\~mods"; Flags: ignoreversion
 
 [UninstallDelete]
 Type: files; Name: "{#Win64}\ue4ss\FnafSBTrainer-uninstall\owns-*.txt"

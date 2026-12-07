@@ -115,6 +115,7 @@ jobs:
           4. Start de game via Steam, laad een save en druk op **Insert**.
 
           Heb je UE4SS al? Dan kun je ook alleen \`FnafSBTrainer-${{ needs.build.outputs.version }}-mod.zip\` uitpakken in \`ue4ss/Mods\`.
+          Zet dan ook \`FnafSBTrainer_P.pak\` (MP5, schotgeluid, mondingsvuur) in \`fnaf9/Content/Paks/~mods\`.
           Controleer downloads eventueel met \`SHA256SUMS.txt\`.
           EOF
           gh release create "$tag" dist/* \

@@ -79,7 +79,7 @@ Only toggles are saved. One-time actions, positions and text fields are left out
 
 1. Download `FnafSBTrainer-Setup-<version>.exe` from the latest [Release](https://github.com/mvleest-code/fnaf-security-breach-trainer/releases/latest).
 2. Double-click it. If Windows SmartScreen warns you, choose *More info*, then *Run anyway*.
-3. The installer finds the Steam folder (`Quarters`) itself. It then installs [UE4SS v4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0), [ModMenu v1.4.0](https://github.com/mattdavida/ue4ss-ModMenu/releases/tag/v1.4.0) and the trainer.
+3. The installer finds the Steam folder (`Quarters`) itself. It then installs [UE4SS v4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0), [ModMenu v1.4.0](https://github.com/mattdavida/ue4ss-ModMenu/releases/tag/v1.4.0), the trainer and its model pack (`FnafSBTrainer_P.pak` in `fnaf9/Content/Paks/~mods`).
 4. Start the game from Steam, load a save and press **Insert**.
 
 If you already used UE4SS for other mods, your UE4SS settings and `mods.txt` are kept. The uninstaller also leaves UE4SS in place.
@@ -91,6 +91,7 @@ To uninstall, go to Windows Settings > Apps > FNAF Security Breach Trainer.
 1. Extract `UE4SS_v4.0.0.zip` into `Quarters/fnaf9/Binaries/Win64`.
 2. Extract `ModMenu.zip` into `ue4ss/Mods`, so that `ModMenu.lua` ends up in `ue4ss/Mods/shared/ModMenu`.
 3. Extract `FnafSBTrainer-<version>-mod.zip` into `ue4ss/Mods`.
+4. Optional: put `FnafSBTrainer_P.pak` (the model pack with the MP5, gunshot sounds and muzzle flash) in `Quarters/fnaf9/Content/Paks/~mods` (create the `~mods` folder if needed).
 
 Tested with Steam build 11904663 (Unreal Engine 4.27).
 
@@ -109,6 +110,8 @@ To disable the trainer, rename `FnafSBTrainer/enabled.txt` while the game is clo
 ## License and disclaimer
 
 The trainer is licensed under the [MIT license](LICENSE). UE4SS and ModMenu have their own MIT licenses; see `third_party/licenses`.
+
+The model pack uses the "MP5 A2" model by Gintoki1234 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and gunshot recordings from The Free Firearm Sound Library (CC0). Details are in `third_party/licenses/Model-pack-CREDITS.txt`.
 
 This is a fan-made project. It is not made by or affiliated with Scott Cawthon, ScottGames or Steel Wool Studios. Use it at your own risk and back up your saves.
 

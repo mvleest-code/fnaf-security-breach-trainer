@@ -1,0 +1,17 @@
+FnafSBTrainer_P.pak (model pack) - credits and licenses
+=======================================================
+
+MP5 A2 model
+  "MP5 A2" by Gintoki1234
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Changes: only the gun and magazine meshes are used; scaled, rotated and
+  re-textured for Unreal Engine 4 (smaller textures, own material instances).
+
+Gunshot sounds (S_Shot9mm_A, S_Shot9mm_B)
+  From "The Free Firearm Sound Library" (OpenGameArt.org)
+  License: CC0 1.0 Universal (public domain)
+  Changes: single shots cut from Walther PPQ recordings, normalized, saturated.
+
+Everything else in the pack (muzzle flash, lens glow, pistol model, HUD icon)
+was made for this trainer and falls under the trainer's MIT license.

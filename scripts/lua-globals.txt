@@ -51,4 +51,7 @@ RegisterHook
 RegisterKeyBind
 StaticConstructObject
 StaticFindObject
+PropertyTypes
 UnregisterHook
+debug
+LoadAsset

@@ -165,6 +165,13 @@ local function applyHudTheme()
     end
 end
 _G.FnafSBTrainerHudThemeTick = function() pcall(applyHudTheme) end
+-- Neonrand als vier dunne lijnen (geen vol rood vlak eronder), zodat het vlak erbinnen
+-- echt donker en doorzichtig kan zijn zonder roze te kleuren.
+_G.FnafSBTrainerHudOutline = function(place, x, y, w, h, color)
+    for _, side in ipairs({ { x, y, w, 2 }, { x, y + h - 2, w, 2 }, { x, y, 2, h }, { x + w - 2, y, 2, h } }) do
+        registerHudFrame((place("Border", side[1], side[2], side[3], side[4])), color.A):SetBrushColor(color)
+    end
+end
 LoopInGameThreadWithDelay(250, _G.FnafSBTrainerHudThemeTick)
 -- FindAllOf doorloopt alle objecten van de game en is daardoor duur. Subsystemen veranderen
 -- alleen bij een nieuwe wereld of sessie, dus de trainer onthoudt ze zolang de outer klopt.
@@ -551,7 +558,7 @@ menu.Init({
 for _, entry in ipairs({
     { "player", "Player" }, { "movement", "Player" }, { "vision", "Player" }, { "interaction", "Player" },
     { "equipment", "Equipment" }, { "crosshair", "Equipment" }, { "aimAssist", "Equipment" }, { "rapidFire", "Equipment" }, { "blasterScope", "Equipment" }, { "blasterSkin", "Equipment" }, { "batteryHud", "Equipment" }, { "flashlightBoost", "Equipment" }, { "refill", "Equipment" },
-    { "freddyPower", "Freddy" }, { "freddy", "Freddy" }, { "upgrades", "Freddy" },
+    { "freddyPower", "Freddy" }, { "freddyHud", "Freddy" }, { "freddy", "Freddy" }, { "upgrades", "Freddy" },
     { "hudLook", "World" }, { "minimap", "World" }, { "locations", "World" }, { "landmarks", "World" }, { "world", "World" },
     { "time", "World" }, { "camera", "World" },
     { "hudCameras", "Cameras" }, { "cameraLook", "Cameras" },
@@ -1858,7 +1865,9 @@ local function kindFromName(actor)
         if className:find(rule[1], 1, true) then return rule[2] end
     end
 end
-local loggedPawnClasses = {}
+-- logged: al gelogde klassen; wrecked: opgeblazen robots (adres -> true), die tellen niet meer
+-- mee voor kompas, HUD en markeringen.
+local pawnSeen = { logged = {}, wrecked = {} }
 local function eachLoadedAI(pawn, visit)
     local aiController = StaticFindObject("/Script/AIModule.AIController")
     for _, actor in ipairs(FindAllOf("Pawn") or {}) do
@@ -1874,12 +1883,12 @@ local function eachLoadedAI(pawn, visit)
                 namedAIPawns[kind] = actor
             end
             local key = className .. "#" .. tostring(kind or "-")
-            if (isAI or kind ~= nil) and not loggedPawnClasses[key] then
-                loggedPawnClasses[key] = true
+            if (isAI or kind ~= nil) and not pawnSeen.logged[key] then
+                pawnSeen.logged[key] = true
                 print(("[FnafSBTrainer] AI pawn class: %s, type %s"):format(className, tostring(kind or "none"))
                     .. string.char(10))
             end
-            if isAI or kind ~= nil then visit(actor, kind) end
+            if (isAI or kind ~= nil) and not pawnSeen.wrecked[actor:GetAddress()] then visit(actor, kind) end
         end
     end
 end
@@ -1974,8 +1983,8 @@ do
             return child
         end
         -- Zelfde stijl als het batterijblok: rode neonrand met donker vlak.
-        registerHudFrame((place("Border", 14, 14, 4 * 70, 2 * 81))):SetBrushColor(rgba(1, .10, .16, .9))
-        place("Border", 16, 16, 4 * 70 - 4, 2 * 81 - 4):SetBrushColor(rgba(.015, .005, .01, .85))
+        place("Border", 16, 16, 4 * 70 - 4, 2 * 81 - 4):SetBrushColor(rgba(0, 0, 0, .5))
+        _G.FnafSBTrainerHudOutline(place, 14, 14, 4 * 70, 2 * 81, rgba(1, .10, .16, .9))
         -- Elk gezicht staat in een eigen vlak, zodat een animatronic die niet geladen is gedimd kan worden.
         local columns = {}
         for i, face in ipairs(faces) do
@@ -2082,9 +2091,15 @@ do
             local className = actor:GetClass():GetFName():ToString():lower()
             if kind == 7 or kind == 13 or className:find("freddy",1,true)
                 or className:find("gregory",1,true) then return end
-            actors[actor:GetAddress()] = actor
+            -- Opgeblazen robots staan nog in de wereld, maar zijn geen doel meer.
+            if pawnSeen.wrecked[actor:GetAddress()] then return end
+            -- Zonder bekend type alleen de beveiligingsbots (die slaan alarm). Schoonmaak-, Caution-,
+            -- Clap- en showbots zijn geen gevaar en blijven anders als label in beeld hangen.
             local label = className:find("sun",1,true) and "SUN" or className:find("moon",1,true) and "MOON"
-                or (faceByKind[kind] and faceByKind[kind][1]:upper()) or "TARGET"
+                or (faceByKind[kind] and faceByKind[kind][1]:upper())
+                or (className:find("security",1,true) and "SECURITY BOT")
+            if not label then return end
+            actors[actor:GetAddress()] = actor
             overlay.names[actor:GetAddress()] = label
         end)
         local count = 0
@@ -2178,6 +2193,11 @@ do
         if not ready then clear(); return end
         local world = pawn:GetWorld()
         if not valid(world) then clear(); return end
+        -- In Freddy neemt de scanner van de Freddy-HUD het over; anders staat elk doel er dubbel.
+        if menu.Get("freddyHud", "show") ~= false and menu.Get("freddyHud", "scanner") ~= false then
+            local known, kind = pcall(function() return pawn:GetPlayerPawnType() end)
+            if known and kind == 3 then clear(); _G.FnafSBTrainerTargetInfo = nil; return end
+        end
         if not overlay or overlay.world ~= world:GetAddress() or not valid(overlay.root) then
             clear()
             build(world)
@@ -2200,8 +2220,12 @@ do
         local scopeRadius = .47 * view.Y / dpi
         local count, nearest = 0, nil
         for id, actor in pairs(overlay.actors) do
+          -- Per doel apart afgeschermd: een robot die net is opgeblazen of verdwenen mag de rest
+          -- van de update niet afbreken (dan bleven labels op het scherm plakken).
+          local fine = pcall(function()
             local point = {}
-            local visible = valid(actor) and id ~= pawn:GetAddress() and sameWorld(actor, pawn) and not actor.bHidden
+            local visible = valid(actor) and not pawnSeen.wrecked[id] and id ~= pawn:GetAddress()
+                and sameWorld(actor, pawn) and not actor.bHidden
                 and overlay.layout:ProjectWorldLocationToWidgetPosition(controller, actor:K2_GetActorLocation(), point, false)
                 and point.X >= 0 and point.Y >= 0 and point.X*dpi < view.X and point.Y*dpi < view.Y
             local distance = visible and pawn:GetDistanceTo(actor) or 0
@@ -2235,9 +2259,13 @@ do
             elseif mark then
                 setShown(mark, false)
             end
+          end)
+          if not fine and overlay.markers[id] then pcall(setShown, overlay.markers[id], false) end
         end
         _G.FnafSBTrainerTargetInfo = { count = count, nearest = nearest }
         for id, mark in pairs(overlay.markers) do
+            -- Vangnet: een label dat deze ronde niet is bijgewerkt, gaat direct uit beeld.
+            if mark.shown and (not mark.lastSeen or now - mark.lastSeen > .3) then pcall(setShown, mark, false) end
             if not mark.shown and (not mark.lastSeen or now - mark.lastSeen > forgetAfter) then
                 mark.box:RemoveFromParent()
                 mark.label:RemoveFromParent()
@@ -2834,8 +2862,8 @@ do
             slot:SetOffsets({ Left = left, Top = top, Right = w, Bottom = h })
             return child, slot
         end
-        registerHudFrame((place("Border", 0, 0, width, total))):SetBrushColor(rgba(1, .10, .16, .9))
-        place("Border", 2, 2, width - 4, total - 4):SetBrushColor(rgba(.015, .005, .01, .85))
+        place("Border", 2, 2, width - 4, total - 4):SetBrushColor(rgba(0, 0, 0, .5))
+        _G.FnafSBTrainerHudOutline(place, 0, 0, width, total, rgba(1, .10, .16, .9))
         local rows = {}
         for index, meter in ipairs(meters) do
             local top = 8 + (index - 1) * rowHeight
@@ -2965,6 +2993,712 @@ do
     LoopInGameThreadWithDelay(250, tick)
 end
 
+-- Freddy-HUD: alleen zichtbaar als Gregory in Freddy zit (pawn-type 3). Links een paneel met de
+-- systemen van Freddy: stroom, geschatte looptijd (uit het gemeten verbruik), snelheid, een
+-- hartslaglijn voor de kern (sneller bij rennen) en het aantal dreigingen in de buurt. Daarnaast
+-- een scanner: robots in beeld krijgen een 3D-draadframe om hun botsingsvolume; een ring loopt
+-- er van boven naar beneden overheen, daarna verschijnen naam, afstand en dreigingsniveau.
+do
+    local hud, serial = nil, 0
+    local ui = package.loaded["ModMenu.core.umg"]
+    local amber, cyan, red, white = rgba(1, .65, .06, 1), rgba(.05, .95, 1, 1), rgba(1, .14, .12, 1), rgba(.90, .97, 1, 1)
+    local bars = 38
+    local maxTargets, scanTime, scanRange = 5, 1.2, 40 * 100
+    local highKinds = { [0] = true, [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [10] = true, [11] = true, [14] = true }
+    -- 8 hoeken (bits: x, y, z) en de 12 ribben van een doos, plus een ring op halve hoogte.
+    local edges = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 },
+        { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } }
+
+    local function on(id) return menu.Get("freddyHud", id) ~= false end
+
+    -- HUD-camera's (Cameras-tab) zijn in Freddy niet nodig: verbergen en daarna terugzetten.
+    local hiddenCameras = {}
+    local function hideCameras(hide)
+        for _, entry in ipairs(cameraHud) do
+            if valid(entry.widget) then
+                local key = entry.widget:GetAddress()
+                if hide and hiddenCameras[key] == nil then
+                    local ok, visibility = pcall(function() return entry.widget:GetVisibility() end)
+                    hiddenCameras[key] = ok and visibility or 0
+                    entry.widget:SetVisibility(1)
+                end
+            end
+        end
+        if not hide then
+            for _, entry in ipairs(cameraHud) do
+                local key = valid(entry.widget) and entry.widget:GetAddress()
+                if key and hiddenCameras[key] ~= nil then entry.widget:SetVisibility(hiddenCameras[key]) end
+            end
+            hiddenCameras = {}
+        end
+    end
+
+    -- Tactisch beeld: donkere, harde look met groenblauwe schaduwen en oranje hooglichten, op
+    -- een eigen post-processvolume. Nachtkijker/thermisch (prioriteit 100000) gaan erboven.
+    local look, lookWarned = nil, {}
+    local tactical = {
+        AutoExposureBias = -.4, ColorSaturation = { X = .8, Y = .8, Z = .8, W = .55 },
+        ColorContrast = { X = 1, Y = 1, Z = 1, W = 1.35 },
+        ColorGainShadows = { X = .25, Y = 1.15, Z = .75, W = 1 },
+        ColorGainHighlights = { X = 1.45, Y = .78, Z = .32, W = 1 },
+        BloomIntensity = 2.2, BloomThreshold = .5, VignetteIntensity = 1.3, GrainIntensity = .3,
+        SceneFringeIntensity = .9,
+    }
+    local function clearLook()
+        if look and valid(look.actor) then pcall(function() look.actor:K2_DestroyActor() end) end
+        look = nil
+    end
+    local function applyLook(pawn)
+        local world = pawn:GetWorld()
+        if look and valid(look.actor) and look.world == world:GetAddress() then return end
+        clearLook()
+        local statics = ue.GetGameplayStatics()
+        local transform = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = 0, Y = 0, Z = 0 },
+            Scale3D = { X = 1, Y = 1, Z = 1 } }
+        local actor = statics:BeginDeferredActorSpawnFromClass(world, StaticFindObject("/Script/Engine.PostProcessVolume"), transform, 1, nil)
+        if not valid(actor) then return end
+        statics:FinishSpawningActor(actor, transform)
+        actor.bUnbound = true
+        actor.Priority = 50000
+        actor.BlendWeight = 1
+        local settings = actor.Settings
+        for key, value in pairs(tactical) do
+            for _, field in ipairs({ "bOverride_" .. key, key }) do
+                local ok, reason = pcall(function() settings[field] = field == key and value or true end)
+                if not ok and not lookWarned[field] then
+                    lookWarned[field] = true
+                    print(("[FnafSBTrainer] Freddy HUD: cannot set %s: %s\n"):format(field, tostring(reason)))
+                end
+            end
+        end
+        look = { actor = actor, world = world:GetAddress() }
+    end
+
+    local function clear()
+        if hud and valid(hud.root) then hud.root:RemoveFromParent() end
+        hud = nil
+        pcall(hideCameras, false)
+        pcall(clearLook)
+    end
+
+    local function newLine(parent, prefix)
+        serial = serial + 1
+        local widget = ui.Construct("/Script/UMG.Border", parent, prefix .. serial)
+        local slot = parent:AddChildToCanvas(widget)
+        widget:SetVisibility(1)
+        return { widget = widget, slot = slot, shown = false }
+    end
+
+    local function showLine(line, shown)
+        if line.shown == shown then return end
+        line.shown = shown
+        line.widget:SetVisibility(shown and 3 or 1)
+    end
+
+    -- Een lijn is een dunne rechthoek, gedraaid om zijn midden.
+    local function drawLine(line, a, b, thick, color)
+        local dx, dy = b.X - a.X, b.Y - a.Y
+        local length = math.sqrt(dx * dx + dy * dy)
+        line.slot:SetOffsets({ Left = (a.X + b.X) / 2 - length / 2, Top = (a.Y + b.Y) / 2 - thick / 2,
+            Right = length, Bottom = thick })
+        line.widget:SetRenderTransformAngle(math.deg(math.atan(dy, dx)))
+        if line.color ~= color then line.color = color; line.widget:SetBrushColor(color) end
+        showLine(line, true)
+    end
+
+    -- Paneel in exo-stijl: donker glas, dunne staalblauwe rand met hoekhaken.
+    local steel, glass = rgba(.55, .80, .95, .55), rgba(.01, .02, .03, .45)
+    local function panel(canvas, name, anchor, align, position, w, h)
+        local frame = ui.Construct("/Script/UMG.CanvasPanel", canvas, name)
+        local slot = canvas:AddChildToCanvas(frame)
+        slot:SetAnchors({ Minimum = anchor, Maximum = anchor })
+        slot:SetAlignment(align)
+        slot:SetPosition(position)
+        slot:SetSize({ X = w, Y = h })
+        local count = 0
+        local function place(kind, left, top, pw, ph)
+            count = count + 1
+            local child = ui.Construct("/Script/UMG." .. kind, frame, name .. "_" .. kind .. count)
+            frame:AddChildToCanvas(child):SetOffsets({ Left = left, Top = top, Right = pw, Bottom = ph })
+            return child
+        end
+        local function placeSlot(kind, left, top, pw, ph)
+            count = count + 1
+            local child = ui.Construct("/Script/UMG." .. kind, frame, name .. "_" .. kind .. count)
+            local childSlot = frame:AddChildToCanvas(child)
+            childSlot:SetOffsets({ Left = left, Top = top, Right = pw, Bottom = ph })
+            return child, childSlot
+        end
+        local function text(left, top, tw, size, color, value)
+            local label = placeSlot("TextBlock", left, top, tw, size + 8)
+            ui.StyleText(label, size, color)
+            if value then ui.SetLabelText(label, value) end
+            return label
+        end
+        if w > 0 then
+            place("Border", 0, 0, w, h):SetBrushColor(glass)
+            for _, side in ipairs({ { 0, 0, w, 1 }, { 0, h - 1, w, 1 }, { 0, 0, 1, h }, { w - 1, 0, 1, h } }) do
+                place("Border", side[1], side[2], side[3], side[4]):SetBrushColor(rgba(.55, .80, .95, .22))
+            end
+            for _, hook in ipairs({ { 0, 0, 14, 2 }, { 0, 0, 2, 14 }, { w - 14, 0, 14, 2 }, { w - 2, 0, 2, 14 },
+                { 0, h - 2, 14, 2 }, { 0, h - 14, 2, 14 }, { w - 14, h - 2, 14, 2 }, { w - 2, h - 14, 2, 14 } }) do
+                place("Border", hook[1], hook[2], hook[3], hook[4]):SetBrushColor(steel)
+            end
+        end
+        return placeSlot, text
+    end
+
+    local function build(world)
+        serial = serial + 1
+        local name = "TrainerFreddyHud_" .. serial
+        local root = ui.Construct("/Script/UMG.UserWidget", world, name)
+        local tree = ui.Construct("/Script/UMG.WidgetTree", root, name .. "_Tree")
+        root.WidgetTree = tree
+        local canvas = ui.Construct("/Script/UMG.CanvasPanel", tree, name .. "_Canvas")
+        tree.RootWidget = canvas
+        local grid = ui.Construct("/Script/UMG.CanvasPanel", canvas, name .. "_Grid")
+        local gridSlot = canvas:AddChildToCanvas(grid)
+        gridSlot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } })
+        gridSlot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
+        local scan = ui.Construct("/Script/UMG.CanvasPanel", canvas, name .. "_Scan")
+        local scanSlot = canvas:AddChildToCanvas(scan)
+        scanSlot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } })
+        scanSlot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
+        -- Vizier: hoekhaken aan de schermranden.
+        for index, corner in ipairs({ { 0, 0, 1, 1 }, { 1, 0, -1, 1 }, { 0, 1, 1, -1 }, { 1, 1, -1, -1 } }) do
+            for part = 1, 2 do
+                local line = ui.Construct("/Script/UMG.Border", canvas, name .. "_Visor" .. index .. "_" .. part)
+                local slot = canvas:AddChildToCanvas(line)
+                slot:SetAnchors({ Minimum = { X = corner[1], Y = corner[2] }, Maximum = { X = corner[1], Y = corner[2] } })
+                slot:SetAlignment({ X = corner[1], Y = corner[2] })
+                local w, h = part == 1 and 90 or 2, part == 1 and 2 or 90
+                slot:SetPosition({ X = corner[3] * 26, Y = corner[4] * 26 })
+                slot:SetSize({ X = w, Y = h })
+                line:SetBrushColor(rgba(.55, .80, .95, .35))
+            end
+        end
+        local _, topText = panel(canvas, name .. "_Top", { X = .5, Y = 0 }, { X = .5, Y = 0 }, { X = 0, Y = 64 }, 0, 0)
+        local title = topText(-200, 0, 400, 11, rgba(.70, .88, 1, .75), "FR-01  EXO-FRAME   ·   PILOT LINK SECURE")
+        pcall(function() title:SetJustification(1) end)
+        -- Links: stroomcellen.
+        local leftPlace, leftText = panel(canvas, name .. "_Power", { X = 0, Y = .5 }, { X = 0, Y = .5 }, { X = 26, Y = 70 }, 300, 344)
+        leftText(12, 8, 200, 10, rgba(.70, .88, 1, .8), "POWER CELLS")
+        leftPlace("Border", 12, 26, 276, 1):SetBrushColor(rgba(.55, .80, .95, .25))
+        local cells = {}
+        for index = 1, 10 do
+            local cell = leftPlace("Border", 12 + (index - 1) * 27.6, 36, 24, 22)
+            cells[index] = cell
+        end
+        local power = leftText(12, 64, 100, 18, cyan)
+        local runtime = leftText(150, 70, 140, 11, rgba(.70, .88, 1, .8))
+        -- Frame-schema: vooraanzicht van het exo-frame als blauwdruk. Elk onderdeel is een
+        -- rand (statuskleur) met een donker glazen binnenvlak; de groep bepaalt de kleur.
+        leftText(12, 98, 200, 10, rgba(.70, .88, 1, .8), "FRAME INTEGRITY")
+        leftPlace("Border", 12, 116, 276, 1):SetBrushColor(rgba(.55, .80, .95, .25))
+        local fx, fy = 14, 126
+        local frameParts = {}
+        -- Freddy van voren: hoge hoed, ronde oren, kop met snuit en neus, ogen, tanden en strikje,
+        -- romp met lichte buik, armen met schouder, elleboog en vuist, benen met knie en voeten.
+        local layout = {
+            head = { { 28, 11, 14, 10 }, { 30, 9, 10, 14 }, { 78, 11, 14, 10 }, { 80, 9, 10, 14 },   -- ronde oren, los van de hoed
+                { 42, 20, 36, 32 }, { 39, 24, 42, 24 }, { 37, 30, 46, 12 },                 -- ronde kop met wangen
+                { 46, 38, 28, 14 }, { 56, 37, 8, 5 }, { 45, 52, 30, 7 },                   -- snuit, neus, kaak
+                { 52, 0, 16, 16 }, { 47, 16, 26, 4 } },               -- hoed: bol en rand, op de kop
+            optics = { { 47, 28, 9, 7 }, { 64, 28, 9, 7 } },
+            voice = { { 50, 46, 20, 4 }, { 48, 61, 10, 7 }, { 62, 61, 10, 7 }, { 57, 62, 6, 5 } },   -- tanden, strikje
+            core = { { 54, 58, 12, 6 }, { 32, 64, 56, 32 }, { 36, 94, 48, 28 }, { 40, 120, 40, 16 } },   -- nek, borst, taille, heupen
+            reactor = { { 44, 74, 32, 40 } },                         -- buik
+            arms = { { 22, 64, 16, 16 }, { 82, 64, 16, 16 }, { 20, 80, 13, 26 }, { 87, 80, 13, 26 },
+                { 21, 106, 11, 5 }, { 88, 106, 11, 5 }, { 18, 111, 15, 24 }, { 87, 111, 15, 24 },
+                { 16, 135, 18, 14 }, { 86, 135, 18, 14 } },
+            legs = { { 39, 136, 19, 28 }, { 62, 136, 19, 28 }, { 41, 164, 15, 5 }, { 64, 164, 15, 5 },
+                { 38, 169, 21, 26 }, { 61, 169, 21, 26 }, { 33, 195, 27, 10 }, { 60, 195, 27, 10 } },
+        }
+        for _, group in ipairs({ "core", "head", "arms", "legs", "reactor", "optics", "voice" }) do
+            frameParts[group] = {}
+            for _, box in ipairs(layout[group]) do
+                local edge = leftPlace("Border", fx + box[1], fy + box[2], box[3], box[4])
+                local fill = leftPlace("Border", fx + box[1] + 1, fy + box[2] + 1, math.max(1, box[3] - 2), math.max(1, box[4] - 2))
+                table.insert(frameParts[group], { edge = edge, fill = fill })
+            end
+        end
+        -- Legenda rechts van het schema.
+        local legend = {}
+        for index, entry in ipairs({ { "head", "HEAD UNIT" }, { "optics", "OPTICS" }, { "voice", "VOICE MODULE" },
+            { "reactor", "POWER CORE" }, { "arms", "ARM SERVOS" }, { "legs", "LEG ACTUATORS" } }) do
+            local top = fy + (index - 1) * 35
+            leftText(150, top, 140, 9, rgba(.70, .88, 1, .6), entry[2])
+            legend[entry[1]] = leftText(150, top + 13, 140, 11, cyan)
+        end
+        -- Rechts: systemen.
+        local rightPlace, rightText = panel(canvas, name .. "_Systems", { X = 1, Y = .5 }, { X = 1, Y = .5 }, { X = -26, Y = 20 }, 250, 176)
+        rightText(12, 8, 220, 10, rgba(.70, .88, 1, .8), "SYSTEMS")
+        rightPlace("Border", 12, 26, 226, 1):SetBrushColor(rgba(.55, .80, .95, .25))
+        local rows = {}
+        for index, label in ipairs({ "SERVO LOAD", "ACTUATOR TEMP", "GROUND SPEED" }) do
+            local top = 34 + (index - 1) * 22
+            rightText(12, top, 120, 10, rgba(.70, .88, 1, .7), label)
+            rows[index] = rightText(140, top, 98, 11, cyan)
+        end
+        rightText(12, 104, 200, 10, rgba(.70, .88, 1, .7), "CORE OUTPUT")
+        rightPlace("Border", 12, 146, 226, 1):SetBrushColor(rgba(.05, .95, 1, .18))
+        local pulse = {}
+        local step = 226 / bars
+        for index = 1, bars do
+            local bar, slot = rightPlace("Border", 12 + (index - 1) * step, 145, math.max(2, step - 1), 2)
+            bar:SetBrushColor(cyan)
+            pulse[index] = { widget = bar, slot = slot, left = 12 + (index - 1) * step, w = math.max(2, step - 1) }
+        end
+        -- Onder: statusbalk.
+        local _, bottomText = panel(canvas, name .. "_Status", { X = .5, Y = 1 }, { X = .5, Y = 1 }, { X = 0, Y = -150 }, 0, 0)
+        local status = bottomText(-260, -44, 520, 14, cyan)
+        local threats = bottomText(-260, -22, 520, 11, rgba(.70, .88, 1, .8))
+        for _, label in ipairs({ status, threats }) do pcall(function() label:SetJustification(1) end) end
+        root:SetVisibility(3)
+        root:AddToViewport(83); registerHudRoot(root)
+        hud = { root = root, scan = scan, grid = grid, gridLines = {}, cells = cells, power = power, runtime = runtime, rows = rows,
+            frameParts = frameParts, legend = legend, upgradesAt = 0, upgrades = {},
+            pulse = pulse, status = status, threats = threats, temperature = 31,
+            world = world:GetAddress(), targets = {}, marks = {}, samples = {}, phase = 0, wave = {},
+            acquireAt = 0, layout = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary") }
+        for index = 1, bars do hud.wave[index] = 0 end
+    end
+    local function acquire(pawn)
+        local found = {}
+        eachLoadedAI(pawn, function(actor, kind)
+            local className = actor:GetClass():GetFName():ToString():lower()
+            if kind == 7 or kind == 13 or className:find("freddy", 1, true) or className:find("gregory", 1, true) then return end
+            local label, threat
+            if className:find("sun", 1, true) then label = "SUN"
+            elseif className:find("moon", 1, true) then label = "MOON"
+            elseif faceByKind[kind] then label = faceByKind[kind][1]:upper()
+            elseif kind ~= nil and aiNames[kind] then label = aiNames[kind]:upper() end
+            if label then threat = highKinds[kind] and "HIGH" or "MEDIUM" end
+            if not label and className:find("security", 1, true) then label, threat = "SECURITY BOT", "MEDIUM" end
+            if not label and (kind == 9 or className:find("staff", 1, true)) then label, threat = "S.T.A.F.F. BOT", "LOW" end
+            if not label then return end
+            if className:find("sun", 1, true) or className:find("moon", 1, true) then threat = "HIGH" end
+            found[#found + 1] = { actor = actor, id = actor:GetAddress(), label = label, threat = threat }
+        end)
+        hud.targets = found
+    end
+
+    -- Kernvermogen als oscilloscoopsignaal: draaggolf plus belastingsgolf en wat ruis.
+    local function wave(t, load)
+        return .35 * math.sin(t * math.pi * 2) + load * .5 * math.sin(t * math.pi * 6 + 1) + (math.random() - .5) * .12
+    end
+    local function markFor(id)
+        local mark = hud.marks[id]
+        if mark then return mark end
+        mark = { lines = {}, ring = {}, progress = 0 }
+        for index = 1, #edges do mark.lines[index] = newLine(hud.scan, "TrainerFreddyEdge_") end
+        for index = 1, 4 do mark.ring[index] = newLine(hud.scan, "TrainerFreddyRing_") end
+        serial = serial + 1
+        mark.label = ui.Construct("/Script/UMG.TextBlock", hud.scan, "TrainerFreddyScanLabel_" .. serial)
+        mark.labelSlot = hud.scan:AddChildToCanvas(mark.label)
+        mark.labelSlot:SetAlignment({ X = .5, Y = 1 })
+        mark.labelSlot:SetSize({ X = 220, Y = 40 })
+        pcall(function() mark.label:SetJustification(1) end)
+        mark.label:SetVisibility(1)
+        -- Oranje "TARGET LOCKED"-plaat met een lichtstraal naar het doel.
+        mark.beam = newLine(hud.scan, "TrainerFreddyBeam_")
+        serial = serial + 1
+        mark.badge = ui.Construct("/Script/UMG.Border", hud.scan, "TrainerFreddyBadge_" .. serial)
+        mark.badgeSlot = hud.scan:AddChildToCanvas(mark.badge)
+        mark.badgeSlot:SetAlignment({ X = .5, Y = 1 })
+        mark.badgeSlot:SetSize({ X = 150, Y = 24 })
+        mark.badge:SetBrushColor(rgba(1, .30, .06, .88))
+        mark.badgeText = ui.Construct("/Script/UMG.TextBlock", hud.scan, "TrainerFreddyBadgeText_" .. serial)
+        mark.badgeTextSlot = hud.scan:AddChildToCanvas(mark.badgeText)
+        mark.badgeTextSlot:SetAlignment({ X = .5, Y = 1 })
+        mark.badgeTextSlot:SetSize({ X = 150, Y = 22 })
+        ui.StyleText(mark.badgeText, 12, rgba(1, .95, .85, 1))
+        ui.SetLabelText(mark.badgeText, "TARGET LOCKED")
+        pcall(function() mark.badgeText:SetJustification(1) end)
+        mark.badge:SetVisibility(1)
+        mark.badgeText:SetVisibility(1)
+        hud.marks[id] = mark
+        return mark
+    end
+
+    local function hideMark(mark)
+        for _, line in ipairs(mark.lines) do showLine(line, false) end
+        for _, line in ipairs(mark.ring) do showLine(line, false) end
+        if mark.labelShown then mark.labelShown = false; mark.label:SetVisibility(1) end
+        showLine(mark.beam, false)
+        if mark.badgeShown then mark.badgeShown = false; mark.badge:SetVisibility(1); mark.badgeText:SetVisibility(1) end
+    end
+
+    local function removeMark(id, mark)
+        for _, line in ipairs(mark.lines) do line.widget:RemoveFromParent() end
+        for _, line in ipairs(mark.ring) do line.widget:RemoveFromParent() end
+        mark.label:RemoveFromParent()
+        mark.beam.widget:RemoveFromParent()
+        mark.badge:RemoveFromParent()
+        mark.badgeText:RemoveFromParent()
+        hud.marks[id] = nil
+    end
+
+    -- Projecteert de 8 hoeken van het botsingsvolume; nil als een hoek achter de camera valt.
+    local function corners(actor, controller)
+        local origin, extent = {}, {}
+        actor:GetActorBounds(true, origin, extent, false)
+        if not extent.Z or extent.Z < 5 then
+            origin, extent = {}, {}
+            actor:GetActorBounds(false, origin, extent, false)
+        end
+        if not extent.Z or extent.Z < 5 then return nil end
+        local points, low, high = {}, origin.Z - extent.Z, origin.Z + extent.Z
+        for index = 0, 7 do
+            local x = (index & 1 == 0) and -1 or 1
+            local y = (index & 2 == 0) and -1 or 1
+            local z = (index & 4 == 0) and -1 or 1
+            local point = {}
+            if not hud.layout:ProjectWorldLocationToWidgetPosition(controller,
+                { X = origin.X + x * extent.X, Y = origin.Y + y * extent.Y, Z = origin.Z + z * extent.Z }, point, false) then
+                return nil
+            end
+            points[index] = { X = point.X, Y = point.Y }
+        end
+        return points, origin, extent, low, high
+    end
+
+    local function ringAt(mark, controller, origin, extent, z, color)
+        local points = {}
+        for index, corner in ipairs({ { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } }) do
+            local point = {}
+            if not hud.layout:ProjectWorldLocationToWidgetPosition(controller,
+                { X = origin.X + corner[1] * extent.X, Y = origin.Y + corner[2] * extent.Y, Z = z }, point, false) then
+                for _, line in ipairs(mark.ring) do showLine(line, false) end
+                return
+            end
+            points[index] = point
+        end
+        for index = 1, 4 do drawLine(mark.ring[index], points[index], points[index % 4 + 1], 2, color) end
+    end
+
+    -- Vloerraster: een wereldvast oranje raster rond de voeten (stappen van 3 m, tot 15 m),
+    -- in stukjes van één vak geprojecteerd en uitfadend met de afstand.
+    local gridStep, gridReach = 300, 1500
+    local function updateGrid(pawn, controller)
+        local here = pawn:K2_GetActorLocation()
+        local half = 90
+        pcall(function() half = pawn.CapsuleComponent:GetScaledCapsuleHalfHeight() end)
+        local z = here.Z - half + 2
+        local baseX = math.floor(here.X / gridStep) * gridStep
+        local baseY = math.floor(here.Y / gridStep) * gridStep
+        local count = math.floor(gridReach / gridStep)
+        local used = 0
+        local cache = {}
+        local function project(x, y)
+            local key = x .. "|" .. y
+            local hit = cache[key]
+            if hit == nil then
+                local point = {}
+                hit = hud.layout:ProjectWorldLocationToWidgetPosition(controller, { X = x, Y = y, Z = z }, point, false) and point or false
+                cache[key] = hit
+            end
+            return hit
+        end
+        local function segment(x1, y1, x2, y2)
+            local mx, my = (x1 + x2) / 2 - here.X, (y1 + y2) / 2 - here.Y
+            local fade = 1 - math.sqrt(mx * mx + my * my) / gridReach
+            if fade <= 0 then return end
+            local a, b = project(x1, y1), project(x2, y2)
+            if not a or not b then return end
+            used = used + 1
+            local line = hud.gridLines[used]
+            if not line then line = newLine(hud.grid, "TrainerFreddyGrid_"); hud.gridLines[used] = line end
+            drawLine(line, a, b, 1.5, rgba(1, .45, .10, .55 * fade))
+        end
+        for i = -count, count do
+            for j = -count, count - 1 do
+                local x = baseX + i * gridStep
+                segment(x, baseY + j * gridStep, x, baseY + (j + 1) * gridStep)
+                local y = baseY + i * gridStep
+                segment(baseX + j * gridStep, y, baseX + (j + 1) * gridStep, y)
+            end
+        end
+        for index = used + 1, #hud.gridLines do showLine(hud.gridLines[index], false) end
+    end
+    local function updateScanner(pawn, controller, now, dt)
+        local view = hud.layout:GetViewportSize(pawn)
+        local dpi = hud.layout:GetViewportScale(pawn)
+        local candidates = {}
+        local nearby, nearest = 0, nil
+        for _, target in ipairs(hud.targets) do
+            local actor = target.actor
+            if valid(actor) and not pawnSeen.wrecked[target.id] and sameWorld(actor, pawn) and not actor.bHidden then
+                local distance = pawn:GetDistanceTo(actor)
+                if distance < 3000 and target.threat ~= "LOW" then
+                    nearby = nearby + 1
+                    if not nearest or distance < nearest then nearest = distance end
+                end
+                if distance < scanRange then candidates[#candidates + 1] = { target = target, distance = distance } end
+            end
+        end
+        table.sort(candidates, function(a, b) return a.distance < b.distance end)
+        local seen = {}
+        for index = 1, math.min(#candidates, maxTargets) do
+            local entry, target = candidates[index], candidates[index].target
+            pcall(function()
+                local point = {}
+                local onScreen = hud.layout:ProjectWorldLocationToWidgetPosition(controller, target.actor:K2_GetActorLocation(), point, false)
+                    and point.X >= 0 and point.Y >= 0 and point.X * dpi < view.X and point.Y * dpi < view.Y
+                if not onScreen or not controller:LineOfSightTo(target.actor, { X = 0, Y = 0, Z = 0 }, false) then return end
+                local points, origin, extent, low, high = corners(target.actor, controller)
+                if not points then return end
+                seen[target.id] = true
+                local mark = markFor(target.id)
+                if mark.lost and now - mark.lost > 5 then mark.progress = 0 end
+                mark.lost = nil
+                mark.seen = now
+                mark.progress = math.min(1, mark.progress + dt / scanTime)
+                local color = target.threat == "HIGH" and red or target.threat == "MEDIUM" and amber or cyan
+                local wire = rgba(color.R, color.G, color.B, .25 + .65 * mark.progress)
+                for edge, pair in ipairs(edges) do
+                    drawLine(mark.lines[edge], points[pair[1]], points[pair[2]], mark.progress < 1 and 1 or 2, wire)
+                end
+                -- Scanring: tijdens het scannen van boven naar beneden, daarna elke 2,5 s een puls.
+                local sweep = mark.progress < 1 and mark.progress or ((now % 2.5) / 2.5)
+                ringAt(mark, controller, origin, extent, high - (high - low) * sweep,
+                    mark.progress < 1 and white or rgba(color.R, color.G, color.B, 1 - sweep * .8))
+                local top = {}
+                if hud.layout:ProjectWorldLocationToWidgetPosition(controller, { X = origin.X, Y = origin.Y, Z = high + 20 }, top, false) then
+                    mark.labelSlot:SetPosition({ X = top.X, Y = top.Y })
+                    local text = mark.progress < 1 and ("ANALYZING  %d%%"):format(math.floor(mark.progress * 100))
+                        or ("%s  ·  %d M\nTHREAT %s"):format(target.label, math.floor(entry.distance / 100 + .5), target.threat)
+                    if mark.text ~= text then mark.text = text; ui.SetLabelText(mark.label, text) end
+                    local labelColor = mark.progress < 1 and white or color
+                    if mark.labelColor ~= labelColor then mark.labelColor = labelColor; ui.StyleText(mark.label, 12, labelColor) end
+                    if not mark.labelShown then mark.labelShown = true; mark.label:SetVisibility(3) end
+                    -- Na de scan: plaat 90 px boven het doel en een straal ernaartoe.
+                    local locked = mark.progress >= 1
+                    if locked then
+                        local badgeY = top.Y - 70
+                        mark.badgeSlot:SetPosition({ X = top.X, Y = badgeY })
+                        mark.badgeTextSlot:SetPosition({ X = top.X, Y = badgeY - 1 })
+                        drawLine(mark.beam, { X = top.X, Y = badgeY }, { X = top.X, Y = top.Y - 34 }, 2, rgba(1, .55, .2, .8))
+                    else
+                        showLine(mark.beam, false)
+                    end
+                    if mark.badgeShown ~= locked then
+                        mark.badgeShown = locked
+                        mark.badge:SetVisibility(locked and 3 or 1)
+                        mark.badgeText:SetVisibility(locked and 3 or 1)
+                    end
+                end
+            end)
+        end
+        for id, mark in pairs(hud.marks) do
+            if not seen[id] then
+                hideMark(mark)
+                mark.lost = mark.lost or now
+                if now - mark.lost > 10 then removeMark(id, mark) end
+            end
+        end
+        return nearby, nearest
+    end
+
+    -- Upgrades van Freddy uit de inventaris (0 = power, 1 = claws, 2 = voice box, 3 = eyes).
+    -- De velden schrijft de trainer één keer naar het log, zodat een andere naam te vinden is.
+    local upgradeDumped = false
+    local function readUpgrades(inv)
+        if not upgradeDumped then upgradeDumped = true; pcall(dumpObject, "Freddy upgrade fields", inv, "upgrade") end
+        local owned = {}
+        for index = 0, 3 do
+            local ok, value = pcall(function() return inv:HasFreddyUpgrade(index) end)
+            if ok and type(value) == "boolean" then owned[index] = value end
+        end
+        return owned
+    end
+
+    local function paint(group, color)
+        local key = ("%.2f %.2f %.2f %.2f"):format(color.R, color.G, color.B, color.A)
+        local parts = hud.frameParts[group]
+        if parts.key == key then return end
+        parts.key = key
+        for _, part in ipairs(parts) do
+            part.edge:SetBrushColor(color)
+            part.fill:SetBrushColor(rgba(color.R * .35, color.G * .35, color.B * .35, .45))
+        end
+    end
+
+    local function legendText(group, text, color)
+        -- Cache in een Lua-tabel: label is een UE-widget, en label.text/label.color zou de
+        -- UE-eigenschap Text (FText) overschrijven met een Lua-string; dat liet de game crashen.
+        local label = hud.legend[group]
+        hud.legendCache = hud.legendCache or {}
+        local cache = hud.legendCache[group] or {}
+        hud.legendCache[group] = cache
+        if cache.text ~= text then cache.text = text; ui.SetLabelText(label, text) end
+        if cache.color ~= color then cache.color = color; ui.StyleText(label, 11, color) end
+    end
+
+    local function updateFrame(now, fraction, load)
+        if now >= hud.upgradesAt then
+            hud.upgradesAt = now + 2
+            pcall(function() hud.upgrades = readUpgrades(inventory()) end)
+        end
+        local owned = hud.upgrades
+        local blink = math.floor(now * 3) % 2 == 0
+        local dim = rgba(.55, .80, .95, .55)
+        local enhanced = rgba(.30, 1, .55, .95)
+        local critical = fraction and fraction < .1
+        local function status(upgrade, nominal)
+            if critical then return blink and red or rgba(1, .14, .12, .35), "POWER STARVED" end
+            if owned[upgrade] == true then return enhanced, "UPGRADED" end
+            if owned[upgrade] == false then return dim, "STOCK" end
+            return nominal or cyan, "ONLINE"
+        end
+        local color, text = status(-1)
+        paint("head", color); legendText("head", text, color)
+        color, text = status(3); paint("optics", color); legendText("optics", text, color)
+        color, text = status(2); paint("voice", color); legendText("voice", text, color)
+        color, text = status(1); paint("arms", color); legendText("arms", text, color)
+        -- Kern: kleur volgt de lading; bij de power-upgrade staat de capaciteit erbij.
+        local coreColor = (not fraction or fraction >= .25) and cyan or (fraction >= .1 and amber or (blink and red or rgba(1, .14, .12, .35)))
+        paint("reactor", coreColor)
+        paint("core", critical and coreColor or rgba(.55, .80, .95, .55))
+        legendText("reactor", (fraction and ("%d%%"):format(math.floor(fraction * 100 + .5)) or "--")
+            .. (owned[0] == true and "  ·  CAPACITY+" or ""), coreColor)
+        -- Benen: temperatuur van de actuatoren.
+        local heat = hud.temperature
+        local legColor = critical and coreColor or (heat > 70 and red or heat > 60 and amber or cyan)
+        paint("legs", legColor)
+        legendText("legs", critical and "POWER STARVED" or (heat > 70 and "OVERHEATING" or heat > 60 and "HOT"
+            or (load > .5 and "UNDER LOAD" or "ONLINE")), legColor)
+    end
+    local function updatePanel(pawn, now, dt, nearby, nearest)
+        local fraction
+        pcall(function()
+            local inv = inventory()
+            local maximum = inv:GetFreddyMaxPower()
+            if maximum > 0 then fraction = math.max(0, math.min(1, inv.FreddyPowerLevel / maximum)) end
+        end)
+        local blink = math.floor(now * 3) % 2 == 0
+        local powerColor = (not fraction or fraction >= .25) and cyan or (fraction >= .1 and amber or red)
+        if fraction then
+            local lit = math.ceil(fraction * 10 - 1e-6)
+            for index, cell in ipairs(hud.cells) do
+                local color = index <= lit and powerColor or rgba(.55, .80, .95, .10)
+                if index == lit and fraction < .1 and not blink then color = rgba(1, .14, .12, .25) end
+                cell:SetBrushColor(color)
+            end
+            ui.SetLabelText(hud.power, ("%d%%"):format(math.floor(fraction * 100 + .5)))
+            if hud.powerColor ~= powerColor then hud.powerColor = powerColor; ui.StyleText(hud.power, 18, powerColor) end
+            local samples = hud.samples
+            samples[#samples + 1] = { at = now, value = fraction }
+            while #samples > 2 and now - samples[1].at > 15 do table.remove(samples, 1) end
+            local first = samples[1]
+            local rate = now - first.at > 2 and (first.value - fraction) / (now - first.at) or 0
+            if rate > 1e-5 then
+                local seconds = math.floor(fraction / rate)
+                ui.SetLabelText(hud.runtime, ("RUNTIME  %d:%02d"):format(seconds // 60, seconds % 60))
+            else
+                ui.SetLabelText(hud.runtime, rate < -1e-5 and "RECHARGING" or "DRAW  STABLE")
+            end
+        else
+            ui.SetLabelText(hud.power, "--")
+            ui.SetLabelText(hud.runtime, "NO READING")
+        end
+        local velocity = pawn:GetVelocity()
+        local mps = math.sqrt(velocity.X * velocity.X + velocity.Y * velocity.Y) / 100
+        local load = math.min(1, .12 + mps / 8)
+        -- Actuatoren warmen op onder belasting en koelen af in rust (tijdconstante ~8 s).
+        local target = 31 + load * 48
+        hud.temperature = hud.temperature + (target - hud.temperature) * math.min(1, dt / 8)
+        local values = {
+            { ("%d %%"):format(math.floor(load * 100 + .5)), load > .85 and amber or cyan },
+            { ("%d °C"):format(math.floor(hud.temperature + .5)), hud.temperature > 70 and red or hud.temperature > 60 and amber or cyan },
+            { ("%.1f m/s"):format(mps), cyan },
+        }
+        for index, row in ipairs(hud.rows) do
+            ui.SetLabelText(row, values[index][1])
+            if hud["rowColor" .. index] ~= values[index][2] then
+                hud["rowColor" .. index] = values[index][2]
+                ui.StyleText(row, 11, values[index][2])
+            end
+        end
+        hud.phase = (hud.phase + dt * (.8 + load * 2.5)) % 1
+        table.remove(hud.wave, 1)
+        hud.wave[#hud.wave + 1] = wave(hud.phase, load)
+        for index, bar in ipairs(hud.pulse) do
+            local value = hud.wave[index] or 0
+            local size = math.max(2, math.abs(value) * 30)
+            bar.slot:SetOffsets({ Left = bar.left, Top = value >= 0 and 146 - size or 146, Right = bar.w, Bottom = size })
+        end
+        updateFrame(now, fraction, load)
+        local state, color = "ALL SYSTEMS NOMINAL", cyan
+        if fraction and fraction < .1 then
+            state, color = blink and "CRITICAL  ·  POWER FAILURE IMMINENT  ·  RECHARGE" or " ", red
+        elseif fraction and fraction < .25 then
+            state, color = "WARNING  ·  LOW POWER", amber
+        elseif hud.temperature > 70 then
+            state, color = "WARNING  ·  ACTUATORS OVERHEATING", amber
+        end
+        if hud.state ~= state then hud.state = state; ui.SetLabelText(hud.status, state) end
+        if hud.statusColor ~= color then hud.statusColor = color; ui.StyleText(hud.status, 14, color) end
+        ui.SetLabelText(hud.threats, nearby == 0 and "PROXIMITY  ·  CLEAR"
+            or ("PROXIMITY  ·  %d HOSTILE%s  ·  NEAREST %d M"):format(nearby, nearby == 1 and "" or "S", math.floor(nearest / 100 + .5)))
+    end
+    local function update()
+        local ready, pawn, controller = pcall(player)
+        if not ready then clear(); return end
+        local inside = pcall(function() return pawn:GetPlayerPawnType() end) and pawn:GetPlayerPawnType() == 3
+        local world = pawn:GetWorld()
+        if not inside or not valid(world) then clear(); return end
+        if not hud or hud.world ~= world:GetAddress() or not valid(hud.root) then
+            clear()
+            build(world)
+        end
+        local now = ue.GetGameplayStatics():GetRealTimeSeconds(pawn)
+        local dt = math.min(.25, now - (hud.last or now))
+        hud.last = now
+        if now >= hud.acquireAt then hud.acquireAt = now + 1; acquire(pawn) end
+        if on("hideCameras") then pcall(hideCameras, true) else pcall(hideCameras, false) end
+        if on("tactical") then pcall(applyLook, pawn) else pcall(clearLook) end
+        if on("grid") then
+            hud.gridTick = ((hud.gridTick or 0) + 1) % 2
+            if hud.gridTick == 0 then pcall(updateGrid, pawn, controller) end
+        else
+            for _, line in ipairs(hud.gridLines) do showLine(line, false) end
+        end
+        local nearby, nearest = 0, nil
+        if on("scanner") then
+            nearby, nearest = updateScanner(pawn, controller, now, dt)
+        else
+            for id, mark in pairs(hud.marks) do removeMark(id, mark) end
+        end
+        updatePanel(pawn, now, dt, nearby, nearest)
+    end
+
+    local function tick()
+        if not on("show") then clear(); return end
+        if not gameReady() then clear(); return end
+        local ok, reason = pcall(update)
+        if not ok then
+            clear()
+            menu.Set("freddyHud", "show", false)
+            report("Freddy HUD: " .. tostring(reason))
+        end
+    end
+
+    register("freddyHud", "Freddy HUD", "Freddy", {
+        { type = "checkbox", id = "show", label = "Exo-frame HUD inside Freddy: visor, power cells, systems, status and proximity",
+            default = true, saveInProfile = true },
+        { type = "checkbox", id = "scanner", label = "Target scanner: wireframe, TARGET LOCKED and threat level around robots in view",
+            default = true, saveInProfile = true },
+        { type = "checkbox", id = "tactical", label = "Tactical image: hard contrast, green-teal shadows, orange highlights",
+            default = true, saveInProfile = true },
+        { type = "checkbox", id = "grid", label = "Orange floor grid around Freddy",
+            default = true, saveInProfile = true },
+        { type = "checkbox", id = "hideCameras", label = "Hide the HUD cameras while inside Freddy",
+            default = true, saveInProfile = true },
+    })
+    _G.FnafSBTrainerFreddyHudTick = tick
+    LoopInGameThreadWithDelay(50, tick)
+end
 -- Fellere zaklamp: de spotlights van het eigen personage (of van een actor die het personage
 -- bezit, zoals de zaklamp) krijgen een hogere helderheid, groter bereik en eventueel een bredere
 -- bundel. De game zet de helderheid zelf ook (aan/uit, flikkeren bij lage batterij): verandert die,
@@ -4132,8 +4866,9 @@ do
                 local fn = gun[fireName]
                 if fireArgs == 0 then fn(gun) elseif fireArgs == 1 then fn(gun, true) else fn(gun, true, true) end
             end)
-            -- De MP5-skin speelt zijn eigen schotgeluid; dan geen 8-bit schot erbovenop.
-            local ownSound = menu.Get("blasterSkin", "show") and menu.Get("blasterSkin", "skin") == "smg"
+            -- Skins met een eigen geluid (MP5, G17, sniper, kip, borstel): geen 8-bit schot erbovenop.
+            local ownSound = menu.Get("blasterSkin", "show") and ({ smg = true, glock = true, sniper = true,
+                chicken = true, brush = true })[menu.Get("blasterSkin", "skin") or "off"] == true
             if shot and not ownSound and menu.Get("rapidFire", "sound") ~= false then playShotSound(pawn) end
             return
         end
@@ -4400,6 +5135,7 @@ do
         end
         if overlay and overlay.shown and valid(overlay.root) then overlay.root:SetVisibility(1); overlay.shown = false end
         _G.FnafSBTrainerScopeActive = false
+        _G.FnafSBTrainerAimAmount = 0
         if state.pawnFov and state.pawn and valid(state.pawn) then
             for key, value in pairs(state.pawnFov) do pcall(function() state.pawn[key] = value end) end
         end
@@ -4432,10 +5168,13 @@ do
             return
         end
         local camera = controller.PlayerCameraManager
+        -- Skin met vizier (G17): over het wapen kijken met een vaste lichte zoom, zonder scope-beeld.
+        local irons = _G.FnafSBTrainerIronSights
         local wanted = holding(pawn) and rightMouseDown(controller)
         -- Vloeiend in- en uitzoomen (ongeveer 0,15 s).
         state.amount = math.max(0, math.min(1, state.amount + (wanted and .25 or -.25)))
         _G.FnafSBTrainerScopeActive = state.amount > 0
+        _G.FnafSBTrainerAimAmount = state.amount
         if state.amount == 0 then
             if state.locked then release(controller) end
             return
@@ -4465,8 +5204,8 @@ do
             end)
             state.yawScale, state.pitchScale = controller.InputYawScale, controller.InputPitchScale
         end
-        if wanted then adjustZoom(controller) end
-        local zoom = math.max(2, math.min(20, tonumber(menu.Get("blasterScope", "zoom")) or 4))
+        if wanted and not irons then adjustZoom(controller) end
+        local zoom = irons or math.max(2, math.min(20, tonumber(menu.Get("blasterScope", "zoom")) or 4))
         local current = 1 + (zoom - 1) * state.amount
         local half = math.rad(state.baseFov / 2)
         local fov = math.deg(2 * math.atan(math.tan(half) / current))
@@ -4479,7 +5218,7 @@ do
             end)
         end
         local world = pawn:GetWorld()
-        if state.amount >= .5 then
+        if state.amount >= .5 and not irons then
             if not overlay or overlay.world ~= world:GetAddress() or not valid(overlay.root) then
                 clearOverlay()
                 buildOverlay(world)
@@ -4509,7 +5248,14 @@ do
     end
 
     local function tick()
-        if not enabled then return end
+        -- Over het vizier kijken (G17-skin) werkt ook als de scope zelf uit staat.
+        if not enabled and not _G.FnafSBTrainerIronSights then
+            if state.locked then
+                local _, _, controller = pcall(player)
+                pcall(release, controller)
+            end
+            return
+        end
         local ok, reason = pcall(update)
         if not ok then
             enabled = false
@@ -5101,22 +5847,49 @@ do
     -- Echte modellen (met texturen) uit FnafSBTrainer_P.pak in Content/Paks/~mods. Staat het pak
     -- er niet, dan valt elke skin terug op het eigen 3D-model hierboven.
     procState.pak = {
+        -- Eigen geluiden (ElevenLabs Sound Effects, voor deze trainer gemaakt): piep van de rubberen kip en
+        -- doortrekken bij de wc-borstel; het model blijft het eigen 3D-model.
+        chicken = { sounds = { "/Game/Mods/FnafSBTrainer/Sounds/S_Squeak_A.S_Squeak_A",
+            "/Game/Mods/FnafSBTrainer/Sounds/S_Squeak_B.S_Squeak_B", "/Game/Mods/FnafSBTrainer/Sounds/S_Squeak_C.S_Squeak_C",
+            "/Game/Mods/FnafSBTrainer/Sounds/S_Squeak_D.S_Squeak_D" }, volume = 1.6, rate = .28,
+            icon = "/Game/Mods/FnafSBTrainer/Icons/T_Icon_Chicken.T_Icon_Chicken" },
+        -- Lowpoly Cat Rig van dailyfree3d (CC BY, zie Model-pack-CREDITS.txt) als vast model, effen
+        -- zwart. Kop naar +X, poten op Z 0, rug op Z ~23: zo ligt hij net als de eigen kat in de hand.
+        cat = { paths = { "/Game/Mods/FnafSBTrainer/SM_Cat/SM_Cat.SM_Cat" }, scale = 1, x = 3, z = -14,
+            sounds = { "/Game/Mods/FnafSBTrainer/Sounds/S_Cat_A.S_Cat_A",
+            "/Game/Mods/FnafSBTrainer/Sounds/S_Cat_B.S_Cat_B", "/Game/Mods/FnafSBTrainer/Sounds/S_Cat_C.S_Cat_C",
+            "/Game/Mods/FnafSBTrainer/Sounds/S_Cat_D.S_Cat_D" }, volume = 1.4, rate = .45 },
+        brush = { sounds = { "/Game/Mods/FnafSBTrainer/Sounds/S_Flush.S_Flush" }, volume = 1.4,
+            icon = "/Game/Mods/FnafSBTrainer/Icons/T_Icon_Brush.T_Icon_Brush" },
         -- G17 Gen 5 met Olight-lamp (zie Model-pack-CREDITS.txt). Het model is in mm en de loop
-        -- wijst naar +Y: -90 graden draaien, schaal 0,11 (ca. 20 cm), slede op de plek van het
-        -- eigen pistoolmodel.
+        -- wijst naar +Y: -90 graden draaien, schaal 0,16 (ca. 29 cm, groter dan echt zodat hij
+        -- goed in beeld is), greep (Y -60, Z 50 in het model) bij de hand.
         glock = { paths = { "/Game/Mods/FnafSBTrainer/SM_G17/g17gen5_nsw_police_force_g17_gen5.g17gen5_nsw_police_force_g17_gen5",
             "/Game/Mods/FnafSBTrainer/SM_G17/g17gen5_nsw_police_force_mag_full.g17gen5_nsw_police_force_mag_full",
             "/Game/Mods/FnafSBTrainer/SM_G17/g17gen5_nsw_police_force_body_low.g17gen5_nsw_police_force_body_low" },
-            tag = "recoil", yaw = -90, scale = .11, x = 4.5, z = -9.7, rate = .15,
-            flash = { x = 15, z = 1.9, size = 6 },
+            tag = "recoil", yaw = -90, turn = 7, scale = .16, x = 6.6, z = -13, rate = .15,
+            flash = { x = 20.5, z = 3.8, size = 8 },
+            -- De Olight van het model (lens op Y 96,5, Z 76 in het model): licht en lensgloed,
+            -- aan/uit met L zoals bij de MP5.
+            -- Blowback: de slede (materiaalslot g17_gen5_slide van het eerste model) schiet bij elk
+            -- schot 3,5 cm extra naar achteren t.o.v. het frame.
+            slide = { mesh = 1, slot = "g17_gen5_slide", travel = 3.5 },
+            light = { modeled = true, x = 21, z = -.8, d = 4, length = 2, intensity = 120000, inner = 7, outer = 22, range = 6000 },
+            -- Over het vizier kijken: achterste vizier op de slede (Y -90, Z 123 in het model),
+            -- 16 cm voor het oog en 0,6 cm onder het midden; zoom 1,5x zonder scope-beeld.
+            -- x/y al omgerekend voor turn 7 (vizier 14,4 cm achter het draaipunt x 6,6).
+            ads = { x = -7.7, y = -1.75, z = 6.7, eye = 16, drop = .6, zoom = 1.5 },
             sounds = { "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_A.S_Shot9mm_A",
-                "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_B.S_Shot9mm_B" }, volume = 2.5, impact = true },
+                "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_B.S_Shot9mm_B" }, volume = 2.5, impact = true,
+            icon = "/Game/Mods/FnafSBTrainer/Icons/T_Icon_G17.T_Icon_G17" },
         -- FN Ballista (zie Model-pack-CREDITS.txt), op toets 7. Model in cm (148 cm met demper),
-        -- loop naar +X: schaal 0,55 en de pistoolgreep (X -42, Z 8 in het model) naar de hand.
+        -- loop naar -X (in de game getest): 180 graden draaien, schaal 0,55 en de pistoolgreep
+        -- (ca. X 35, Z 8 in het model) naar de hand. Schaal 0,7: ca. 104 cm.
         sniper = { path = "/Game/Mods/FnafSBTrainer/SM_Ballista/SM_Ballista.SM_Ballista", tag = "recoil",
-            scale = .55, x = 18, z = -12.4, rate = 1, flash = { x = 58, z = 3, size = 18 },
+            yaw = 180, turn = 7, scale = .7, x = 19.5, z = -13.6, rate = 1, flash = { x = 74, z = 6, size = 22 },
             sounds = { "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_A.S_Shot9mm_A",
-                "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_B.S_Shot9mm_B" }, volume = 4, impact = true },
+                "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_B.S_Shot9mm_B" }, volume = 4, impact = true,
+            icon = "/Game/Mods/FnafSBTrainer/Icons/T_Icon_Sniper.T_Icon_Sniper" },
         -- MP5 A2 door Gintoki1234 (CC BY 4.0). Loop wijst naar -Y en is 80 cm lang: 90 graden
         -- draaien, verkleinen en de pistoolgreep naar de hand schuiven.
         smg = { paths = { "/Game/Mods/FnafSBTrainer/SM_MP5/MP5_A2_MP5_A2.MP5_A2_MP5_A2",
@@ -5125,7 +5898,10 @@ do
             sounds = { "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_B.S_Shot9mm_B",
                 "/Game/Mods/FnafSBTrainer/Sounds/S_Shot9mm_A.S_Shot9mm_A" }, volume = 3,
             icon = "/Game/Mods/FnafSBTrainer/Icons/T_Icon_MP5.T_Icon_MP5",
-            light = { x = 26.5, z = .6, d = 3.6, length = 9, mount = 2.4, intensity = 160000, inner = 6, outer = 20, range = 7000 }, impact = true },
+            light = { x = 26.5, z = .6, d = 3.6, length = 9, mount = 2.4, intensity = 160000, inner = 6, outer = 20, range = 7000 }, impact = true,
+            -- Over het vizier kijken: achterste vizier (trommel op de kast, Y 10, Z 12 in het model)
+            -- na draaien (97 graden) en schalen op X -5,9, Y -2,1, Z 7,8.
+            ads = { x = -5.9, y = -2.1, z = 7.8, eye = 14, drop = .8, zoom = 1.5 } },
     }
 
     local function load(path)
@@ -5136,6 +5912,7 @@ do
         return nil
     end
     procState.flashPath = "/Game/Mods/FnafSBTrainer/SM_MuzzleFlash/SM_MuzzleFlash.SM_MuzzleFlash"
+    procState.invisiblePath = "/Game/Mods/FnafSBTrainer/M_Invisible.M_Invisible"
     -- Schotgeluid van een skin (SoundWave uit het pak): afwisselend de opnames, toonhoogte iets
     -- wisselend, zodat een salvo niet als dezelfde klik klinkt.
     procState.soundAt = 0
@@ -5162,6 +5939,243 @@ do
         a:SetLifeSpan(life)
         return a
     end
+    -- Endo's (de robots die alleen bewegen als je niet kijkt) opblazen met een vuurwapen-skin:
+    -- de robot in de schotlijn (vóór de eerste muur) verliest zijn AI voorgoed, valt als ragdoll
+    -- weg met een duw in de schietrichting, met een vuurbal en een knal. Geen eigen animaties nodig.
+    -- Lukt de ragdoll niet (geen physics asset), dan verdwijnt hij in de vuurbal.
+    procState.boomPaths = { "/Game/Mods/FnafSBTrainer/Sounds/S_Boom_A.S_Boom_A",
+        "/Game/Mods/FnafSBTrainer/Sounds/S_Boom_B.S_Boom_B" }
+    -- Endo's (type 5), S.T.A.F.F.-bots (type 9 en alle StaffBot-klassen) en de kleine robotjes die
+    -- je alleen nadraaien (ClapBot, CautionBot). Geen animatronics met een eigen verhaal.
+    procState.blastClasses = { "endo", "staffbot", "clapbot", "cautionbot" }
+    local function isBlastable(actor, kind)
+        if kind == 5 or kind == 9 then return true end
+        local ok, name = pcall(function() return actor:GetClass():GetFName():ToString():lower() end)
+        if not ok then return false end
+        for _, part in ipairs(procState.blastClasses) do
+            if name:find(part, 1, true) then return true end
+        end
+        return false
+    end
+    -- Chica (type 0) geraakt: ze zegt iets (afwisselend de opnames uit het pak), hooguit eens per
+    -- 2,5 seconde zodat een salvo niet alles over elkaar heen speelt. Ze ontploft niet.
+    procState.chicaPaths = { "/Game/Mods/FnafSBTrainer/Sounds/S_Chica_A.S_Chica_A",
+        "/Game/Mods/FnafSBTrainer/Sounds/S_Chica_B.S_Chica_B" }
+    procState.chicaAt, procState.chicaNext = 0, 0
+    local function isChica(actor, kind)
+        if kind == 0 then return true end
+        local ok, name = pcall(function() return actor:GetClass():GetFName():ToString():lower() end)
+        return ok and name:find("chica", 1, true) ~= nil
+    end
+    function procState.chicaHit(pawn)
+        local now = os.clock()
+        if now < procState.chicaNext then return end
+        procState.chicaNext = now + 2.5
+        procState.chicaAt = procState.chicaAt % #procState.chicaPaths + 1
+        local sound = procState.loadPak(procState.chicaPaths[procState.chicaAt])
+        if valid(sound) and valid(pawn) then
+            ue.GetGameplayStatics():PlaySound2D(pawn, sound, 2.2, 1, 0.0, nil, nil, true)
+        end
+    end
+    -- Gregory zegt soms iets als hij een robot opblaast: 14 eigen regels (GREGORY_KILL_01..14),
+    -- ongeveer de helft van de keren, hooguit eens per 6 s, en niet een van de laatste vier opnieuw.
+    procState.quipCount, procState.quipNext, procState.quipRecent = 14, 0, {}
+    function procState.gregoryQuip(pawn)
+        if menu.Get("customVoices", "on") == false or menu.Get("customVoices", "killQuips") == false then return end
+        local now = os.clock()
+        if now < procState.quipNext or math.random() > .55 then return end
+        local pick
+        for _ = 1, 20 do
+            pick = math.random(procState.quipCount)
+            local fresh = true
+            for _, used in ipairs(procState.quipRecent) do if used == pick then fresh = false end end
+            if fresh then break end
+        end
+        table.insert(procState.quipRecent, pick)
+        if #procState.quipRecent > 4 then table.remove(procState.quipRecent, 1) end
+        procState.quipNext = now + 6
+        local id = ("GREGORY_KILL_%02d"):format(pick)
+        -- Na de knal (0,6 s), zodat hij er niet doorheen praat.
+        procState.later(.6, function()
+            local sound = procState.loadPak(("/Game/Mods/FnafSBTrainer/VO/%s.%s"):format(id, id))
+            if not valid(sound) or not valid(pawn) then return end
+            local volume = (tonumber(menu.Get("customVoices", "volume")) or 100) / 100
+            ue.GetGameplayStatics():PlaySound2D(pawn, sound, volume * 1.3, 1, 0.0, nil, nil, true)
+        end)
+    end
+    function procState.shootRobot(world, pawn, eye, dir, reach)
+        local best, bestT
+        eachLoadedAI(pawn, function(actor, kind)
+            local chica = isChica(actor, kind)
+            if not chica and not isBlastable(actor, kind) then return end
+            local at = actor:K2_GetActorLocation()
+            local rx, ry, rz = at.X - eye.X, at.Y - eye.Y, at.Z - eye.Z
+            local t = rx * dir.X + ry * dir.Y + rz * dir.Z
+            if t <= 0 or t > reach + 80 then return end
+            -- Afstand van de schotlijn tot de robot: zijwaarts binnen de romp, in hoogte van voeten tot kop.
+            local px, py, pz = rx - dir.X * t, ry - dir.Y * t, rz - dir.Z * t
+            if math.sqrt(px * px + py * py) > 55 or pz < -110 or pz > 100 then return end
+            if not bestT or t < bestT then best, bestT, procState.bestIsChica = actor, t, chica end
+        end)
+        if best and procState.bestIsChica then
+            procState.chicaHit(pawn)
+        elseif best then
+            procState.explode(world, pawn, best, dir)
+        end
+    end
+    function procState.explode(world, pawn, robot, dir)
+        local key = robot:GetAddress()
+        if pawnSeen.wrecked[key] then return end
+        pawnSeen.wrecked[key] = true
+        local at = robot:K2_GetActorLocation()
+        -- AI uit: besturing los, beweging en tick stil, capsule zonder botsing.
+        pcall(function()
+            local c = robot.Controller
+            if valid(c) then
+                pcall(function() c:StopMovement() end)
+                c:UnPossess()
+            end
+        end)
+        pcall(function() robot.CharacterMovement:DisableMovement() end)
+        pcall(function() robot:SetActorTickEnabled(false) end)
+        pcall(function() robot.CapsuleComponent:SetCollisionEnabled(0) end)
+        local ragdoll = false
+        local p = pawn:K2_GetActorLocation()
+        local dist = math.sqrt((at.X - p.X) ^ 2 + (at.Y - p.Y) ^ 2 + (at.Z - p.Z) ^ 2)
+        -- Ragdoll: hard weggeslingerd in de schietrichting en de lucht in, licht tollend.
+        pcall(function()
+            local mesh = robot.Mesh
+            if not valid(mesh) then return end
+            pcall(function() mesh:SetCollisionProfileName(FName("Ragdoll"), true) end)
+            pcall(function() mesh:SetCollisionProfileName(FName("Ragdoll")) end)
+            mesh:SetCollisionEnabled(3)
+            mesh:SetAllBodiesSimulatePhysics(true)
+            mesh:SetSimulatePhysics(true)
+            mesh:WakeAllRigidBodies()
+            local push = 1400 + math.random() * 600
+            mesh:AddImpulse({ X = dir.X * push, Y = dir.Y * push, Z = 800 + math.random() * 400 }, FName("None"), true)
+            pcall(function()
+                mesh:AddAngularImpulseInDegrees({ X = (math.random() - .5) * 2000, Y = (math.random() - .5) * 2000,
+                    Z = (math.random() - .5) * 2000 }, FName("None"), true)
+            end)
+            ragdoll = mesh:IsSimulatingPhysics(FName("None")) == true
+        end)
+        if not ragdoll then
+            pcall(function() robot:SetActorHiddenInGame(true) end)
+            pcall(function() robot:SetActorEnableCollision(false) end)
+        end
+        print(("[FnafSBTrainer] Robot blown up: %s (ragdoll %s)\n"):format(
+            robot:GetClass():GetFName():ToString(), tostring(ragdoll)))
+        pcall(procState.gregoryQuip, pawn)
+        local center = { X = at.X, Y = at.Y, Z = at.Z + 20 }
+        -- Vuurbal in drie golven: eerst een felle kern, dan een grotere bol, dan naflakkerende
+        -- vlammetjes. Elk "vlammetje" is het mondingsvuur-model, groot en kort zichtbaar.
+        local flash = procState.loadPak(procState.flashPath)
+        local function burst(count, minSize, maxSize, spread, life, lift)
+            -- Vertraagde golven: niet meer spawnen als de wereld of het model intussen weg is.
+            if not flash or not valid(world) or not valid(flash) then return end
+            for i = 1, count do
+                local v = { X = math.random() * 2 - 1, Y = math.random() * 2 - 1, Z = math.random() * 1.6 - .4 }
+                local s = minSize + math.random() * (maxSize - minSize)
+                local off = spread * (.3 + math.random() * .7)
+                spawnMesh(world, flash, { X = center.X + v.X * off, Y = center.Y + v.Y * off, Z = center.Z + lift + v.Z * off },
+                    rotFrom(v, math.random() * 360), { X = s * 1.3, Y = s, Z = s }, life * (.6 + (i % 4) * .2))
+            end
+        end
+        burst(18, 40, 90, 40, .12, 0)
+        procState.later(.07, function() burst(22, 60, 130, 90, .2, 30) end)
+        procState.later(.18, function() burst(14, 30, 70, 140, .3, 70) end)
+        procState.later(.35, function() burst(8, 15, 40, 120, .25, 100) end)
+        -- Lichtflits: fel oranje, daarna een zwakkere gloed die nog even nagloeit.
+        local function glow(intensity, radius, life)
+            local statics = ue.GetGameplayStatics()
+            local t = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = center, Scale3D = { X = 1, Y = 1, Z = 1 } }
+            local a = statics:BeginDeferredActorSpawnFromClass(world, StaticFindObject("/Script/Engine.PointLight"), t, 1, nil)
+            if not valid(a) then return end
+            local light = a.PointLightComponent
+            pcall(function() light:SetMobility(2) end)
+            statics:FinishSpawningActor(a, t)
+            pcall(function() light:SetIntensity(intensity) end)
+            pcall(function() light:SetAttenuationRadius(radius) end)
+            pcall(function() light:SetLightColor({ R = 1, G = .55, B = .2, A = 1 }, true) end)
+            pcall(function() light:SetCastShadows(false) end)
+            a:SetLifeSpan(life)
+        end
+        pcall(glow, 900000, 2600, .15)
+        pcall(glow, 250000, 1800, .6)
+        -- Brokstukken: donkere metalen plaatjes en staafjes die alle kanten op vliegen, stuiteren
+        -- en na een tijdje verdwijnen.
+        if procState.spawnShape then
+            for i = 1, 16 do
+                pcall(function()
+                    local shape = (i % 3 == 0) and "Cylinder" or "Cube"
+                    local grey = .02 + math.random() * .05
+                    local a, c = procState.spawnShape(world, shape, { grey, grey, grey * 1.1 })
+                    local s = .04 + math.random() * .1
+                    a:K2_SetActorLocationAndRotation({ X = center.X + (math.random() - .5) * 40, Y = center.Y + (math.random() - .5) * 40,
+                        Z = center.Z + math.random() * 50 }, { Pitch = math.random() * 360, Yaw = math.random() * 360, Roll = 0 }, false, {}, false)
+                    a:SetActorScale3D({ X = s * (1 + math.random() * 2), Y = s, Z = s * .4 })
+                    pcall(function() c:SetCollisionProfileName(FName("PhysicsActor"), true) end)
+                    pcall(function() c:SetCollisionProfileName(FName("PhysicsActor")) end)
+                    c:SetCollisionEnabled(3)
+                    c:SetSimulatePhysics(true)
+                    local v = { X = math.random() * 2 - 1 + dir.X * .6, Y = math.random() * 2 - 1 + dir.Y * .6, Z = .4 + math.random() }
+                    local speed = 500 + math.random() * 900
+                    c:AddImpulse({ X = v.X * speed, Y = v.Y * speed, Z = v.Z * speed }, FName("None"), true)
+                    pcall(function()
+                        c:AddAngularImpulseInDegrees({ X = math.random() * 3000, Y = math.random() * 3000, Z = math.random() * 3000 }, FName("None"), true)
+                    end)
+                    a:SetLifeSpan(6 + math.random() * 4)
+                end)
+            end
+        end
+        -- Knal: beide opnames tegelijk (de tweede iets lager) voor meer bas, harder van dichtbij.
+        -- Elke keer opnieuw opzoeken (niet onthouden): de game ruimt een geluid dat een minuut niet
+        -- gebruikt is op, en PlaySound2D op zo'n opgeruimd geluid liet de game crashen.
+        local volume = math.max(.8, math.min(4, 4 * 800 / math.max(dist, 1)))
+        for i, path in ipairs(procState.boomPaths) do
+            local sound = procState.loadPak(path)
+            if valid(sound) and valid(pawn) then
+                ue.GetGameplayStatics():PlaySound2D(pawn, sound, volume, i == 1 and 1 or .85, 0.0, nil, nil, true)
+            end
+        end
+        -- Schokgolf: het beeld schudt kort, sterker van dichtbij (niet verder dan 20 m).
+        local controller = pawn.Controller
+        if valid(controller) and dist < 2000 then
+            local strength = 1.6 * (1 - dist / 2000)
+            for i = 1, 10 do
+                local sign = (i % 2 == 0) and -1 or 1
+                local amount = strength * (1 - (i - 1) / 10)
+                procState.later(i * .025, function()
+                    if not valid(controller) then return end
+                    controller:AddPitchInput(sign * amount)
+                    controller:AddYawInput(-sign * amount * .6)
+                end)
+            end
+        end
+    end
+    -- Kleine wachtrij voor dingen die iets later moeten gebeuren (golven van de vuurbal, schudden);
+    -- de tick roept runLater elk beeld aan. Geen ExecuteWithDelay: dat liet de game eerder crashen.
+    procState.queue = {}
+    function procState.later(delay, fn)
+        procState.queue[#procState.queue + 1] = { at = os.clock() + delay, fn = fn }
+    end
+    function procState.runLater(now)
+        if #procState.queue == 0 then return end
+        local keep = {}
+        for _, job in ipairs(procState.queue) do
+            if now >= job.at then
+                local ok, problem = pcall(job.fn)
+                if not ok and not procState.laterWarned then
+                    procState.laterWarned = true
+                    print("[FnafSBTrainer] Explosion step failed: " .. tostring(problem) .. string.char(10))
+                end
+            else
+                keep[#keep + 1] = job
+            end
+        end
+        procState.queue = keep
+    end
     function procState.impact(world, pawn, controller)
         local camera = controller.PlayerCameraManager
         local eye, rot = camera:GetCameraLocation(), camera:GetCameraRotation()
@@ -5170,6 +6184,16 @@ do
         local far = { X = eye.X + dir.X * 10000, Y = eye.Y + dir.Y * 10000, Z = eye.Z + dir.Z * 10000 }
         local hit, color = {}, { R = 0, G = 0, B = 0, A = 0 }
         local found = ue.GetKismetSystemLibrary():LineTraceSingle(pawn, eye, far, 0, false, { pawn }, 0, hit, true, color, color, 0)
+        local reach = 10000
+        if found and hit.ImpactPoint then
+            local d = hit.ImpactPoint
+            reach = math.sqrt((d.X - eye.X) ^ 2 + (d.Y - eye.Y) ^ 2 + (d.Z - eye.Z) ^ 2)
+        end
+        local ok, problem = pcall(procState.shootRobot, world, pawn, eye, dir, reach)
+        if not ok and not procState.boomWarned then
+            procState.boomWarned = true
+            print("[FnafSBTrainer] Robot explosion failed: " .. tostring(problem) .. string.char(10))
+        end
         if not found or not hit.ImpactPoint or not hit.ImpactNormal then return end
         local at, n = hit.ImpactPoint, hit.ImpactNormal
         -- Vonkflits: het mondingsvuur-model langs de normaal, heel even zichtbaar.
@@ -5254,8 +6278,10 @@ do
             print(("[FnafSBTrainer] Blaster skin sounds: %d of %d loaded\n"):format(#def.loadedSounds, #def.sounds))
         end
         if #def.loadedSounds == 0 then return end
-        procState.soundAt = procState.soundAt % #def.loadedSounds + 1
-        local sound = def.loadedSounds[procState.soundAt]
+        procState.soundAt = procState.soundAt % #def.sounds + 1
+        -- Via het pad opzoeken, niet het onthouden object gebruiken: een opgeruimd geluid kan nog
+        -- "geldig" lijken en dan crasht PlaySound2D.
+        local sound = procState.loadPak(def.sounds[procState.soundAt])
         if not valid(sound) or not valid(pawn) then return end
         ue.GetGameplayStatics():PlaySound2D(pawn, sound, def.volume or .8, .94 + math.random() * .12, 0.0, nil, nil, true)
     end
@@ -5277,6 +6303,7 @@ do
         end
         return mesh
     end
+    _G.FnafSBTrainerLoadPak = procState.loadPak
     local material
     local function shapeMesh(shape) return load(("/Engine/BasicShapes/%s.%s"):format(shape, shape)) end
 
@@ -5307,6 +6334,7 @@ do
         end
         return actor, comp
     end
+    procState.spawnShape = spawnShape -- voor de brokstukken van een opgeblazen robot
 
     -- Wapenlamp onder de loop: een zwart cilindertje met een lichte lens en een echte SpotLight
     -- die vooruit schijnt. Aan/uit met L (procState.lampOn). Draait mee met "turn" zoals de vlam.
@@ -5333,13 +6361,16 @@ do
             add(a, c, { x = cx, y = cy, z = L.z, sx = d / 100, sy = d / 100, sz = length / 100,
                 pitch = 90, yaw = turn, roll = 0, tag = "recoil" })
         end
-        local black, edge = { .018, .018, .02 }, { .05, .05, .055 }
-        cyl(f - 1.3, L.d, 2.6, black)                                   -- kop
-        cyl(f - .15, L.d * 1.06, .3, edge)                              -- rand om de lens
-        cyl(f - 2.6 - (L.length - 3.6) / 2, L.d * .74, L.length - 3.6, black) -- body
-        cyl(f - 2.7, L.d * .86, .4, edge)                               -- overgang kop/body
-        cyl(f - L.length + .5, L.d * .82, 1, edge)                      -- achterkapje
-        cyl(f + .02, L.d * .84, .06, { 1, 1, 1 })                       -- lens
+        -- L.modeled: de lamp zit al in het model (G17 met Olight); alleen gloed en licht toevoegen.
+        if not L.modeled then
+            local black, edge = { .018, .018, .02 }, { .05, .05, .055 }
+            cyl(f - 1.3, L.d, 2.6, black)                                   -- kop
+            cyl(f - .15, L.d * 1.06, .3, edge)                              -- rand om de lens
+            cyl(f - 2.6 - (L.length - 3.6) / 2, L.d * .74, L.length - 3.6, black) -- body
+            cyl(f - 2.7, L.d * .86, .4, edge)                               -- overgang kop/body
+            cyl(f - L.length + .5, L.d * .82, 1, edge)                      -- achterkapje
+            cyl(f + .02, L.d * .84, .06, { 1, 1, 1 })                       -- lens
+        end
         -- Gloed op de lens (optellend materiaal uit het pak), alleen als de lamp aan is.
         local glow = procState.loadPak("/Game/Mods/FnafSBTrainer/SM_MuzzleFlash/SM_LensGlow.SM_LensGlow")
         if glow then
@@ -5361,7 +6392,7 @@ do
         local bx, by = procState.turned(def, L.x, y0)
         local actor, comp
         -- Montageblokje tussen lamp en loop (zoals een railmontage).
-        if L.mount then
+        if L.mount and not L.modeled then
             actor, comp = spawnShape(world, "Cube", { .03, .03, .035 })
             add(actor, comp, { x = bx, y = by, z = L.z + L.d / 2 + L.mount / 2 - .3, sx = L.length * .6 / 100, sy = L.d * .55 / 100,
                 sz = L.mount / 100, pitch = 0, yaw = turn, roll = 0, tag = "recoil" })
@@ -5798,7 +6829,46 @@ do
             tonumber(menu.Get("blasterSkin", "z")) or 0
     end
 
-    local function place(entry, size, ox, oy, oz, squash, wag)
+    -- Rotatiewiskunde voor over het vizier kijken (UE-conventie: assen X vooruit, Y rechts, Z omhoog).
+    local aimMath = {}
+    function aimMath.axes(p, y, r)
+        local rad = math.pi / 180
+        local SP, CP = math.sin(p * rad), math.cos(p * rad)
+        local SY, CY = math.sin(y * rad), math.cos(y * rad)
+        local SR, CR = math.sin(r * rad), math.cos(r * rad)
+        return { CP * CY, CP * SY, SP }, { SR * SP * CY - CR * SY, SR * SP * SY + CR * CY, -SR * CP },
+            { -(CR * SP * CY + SR * SY), CY * SR - CR * SP * SY, CR * CP }
+    end
+    function aimMath.dot(a, b) return a[1] * b[1] + a[2] * b[2] + a[3] * b[3] end
+    function aimMath.rotator(X, Y, Z)
+        local deg = 180 / math.pi
+        local pitch = math.atan(X[3], math.sqrt(X[1] * X[1] + X[2] * X[2])) * deg
+        local yaw = math.atan(X[2], X[1]) * deg
+        local _, SY = aimMath.axes(pitch, yaw, 0)
+        return pitch, yaw, math.atan(aimMath.dot(Z, SY), aimMath.dot(Y, SY)) * deg
+    end
+    -- v (in de assen van G) naar het assenstelsel waarin G's assen gegeven zijn.
+    function aimMath.mul(G, v)
+        return { G[1][1] * v[1] + G[2][1] * v[2] + G[3][1] * v[3], G[1][2] * v[1] + G[2][2] * v[2] + G[3][2] * v[3],
+            G[1][3] * v[1] + G[2][3] * v[2] + G[3][3] * v[3] }
+    end
+    function aimMath.angle(a, b, t)
+        local d = (b - a + 180) % 360 - 180
+        return a + d * t
+    end
+    -- Mengt de heup-plaatsing (loc/rot relatief aan de blaster) met de vizier-plaatsing: het hele
+    -- wapen recht in de kijkrichting (aim.G) met het vizier voor het oog (aim.pos). p = punt in cm.
+    function aimMath.apply(aim, loc, rot, p, size, inv)
+        local w = aimMath.mul(aim.G, { p[1] * size, p[2] * size, p[3] * size })
+        local t = aim.amount
+        local target = { X = (aim.pos[1] + w[1]) * inv.X, Y = (aim.pos[2] + w[2]) * inv.Y, Z = (aim.pos[3] + w[3]) * inv.Z }
+        local X, Y, Z = aimMath.axes(rot.Pitch, rot.Yaw, rot.Roll)
+        local ap, ay, ar = aimMath.rotator(aimMath.mul(aim.G, X), aimMath.mul(aim.G, Y), aimMath.mul(aim.G, Z))
+        return { X = loc.X + (target.X - loc.X) * t, Y = loc.Y + (target.Y - loc.Y) * t, Z = loc.Z + (target.Z - loc.Z) * t },
+            { Pitch = aimMath.angle(rot.Pitch, ap, t), Yaw = aimMath.angle(rot.Yaw, ay, t), Roll = aimMath.angle(rot.Roll, ar, t) }
+    end
+
+    local function place(entry, size, ox, oy, oz, squash, wag, aim)
         local def = entry.def
         local sx, sz = def.sx, def.sz
         if (def.tag == "body" or def.tag == "head") and squash > 0 then
@@ -5818,21 +6888,23 @@ do
             local inv = model and model.inv or { X = 1, Y = 1, Z = 1 }
             local k = on and size * (.8 + .4 * (model.flashGrow or 1)) or .001
             entry.comp:SetRelativeScale3D({ X = sx * k * inv.X, Y = sy * k * inv.Y, Z = sz * k * inv.Z })
-            entry.comp:K2_SetRelativeLocationAndRotation(
-                { X = (def.x + ox) * size * inv.X, Y = (def.y + oy) * size * inv.Y, Z = (def.z + oz) * size * inv.Z },
-                { Pitch = 0, Yaw = def.yaw, Roll = model and model.flashRoll or 0 }, false, {}, false)
+            local loc = { X = (def.x + ox) * size * inv.X, Y = (def.y + oy) * size * inv.Y, Z = (def.z + oz) * size * inv.Z }
+            local rot = { Pitch = 0, Yaw = def.yaw, Roll = model and model.flashRoll or 0 }
+            if aim then loc, rot = aimMath.apply(aim, loc, rot, { def.x, def.y, def.z }, size, inv) end
+            entry.comp:K2_SetRelativeLocationAndRotation(loc, rot, false, {}, false)
             return
         end
         if def.tag == "lamp" or def.tag == "lens" then pcall(function() entry.comp:SetVisibility(procState.lampOn, false) end) end
-        local kick = ((def.tag == "recoil" or def.tag == "lamp" or def.tag == "lens") and -2.5 * squash) or (def.tag == "slide" and -5 * squash) or 0
+        local kick = ((def.tag == "recoil" or def.tag == "lamp" or def.tag == "lens") and -2.5 * squash) or (def.tag == "slide" and -(2.5 + (def.travel or 2.5)) * squash) or 0
         -- Het blaster-model is in de game vergroot; dat delen we eruit, anders wordt alles reusachtig.
         local inv = model and model.inv or { X = 1, Y = 1, Z = 1 }
         local scale = { X = sx * size * inv.X, Y = sy * size * inv.Y, Z = sz * size * inv.Z }
         if def.tag == "ring" and squash > 0 then scale.X = scale.X * (1 + squash) end
         entry.comp:SetRelativeScale3D(scale)
-        entry.comp:K2_SetRelativeLocationAndRotation(
-            { X = (def.x + ox + kick) * size * inv.X, Y = (def.y + oy) * size * inv.Y, Z = (def.z + oz) * size * inv.Z },
-            { Pitch = def.pitch, Yaw = yaw, Roll = def.roll }, false, {}, false)
+        local loc = { X = (def.x + ox + kick) * size * inv.X, Y = (def.y + oy) * size * inv.Y, Z = (def.z + oz) * size * inv.Z }
+        local rot = { Pitch = def.pitch, Yaw = yaw, Roll = def.roll }
+        if aim then loc, rot = aimMath.apply(aim, loc, rot, { def.x + kick, def.y, def.z }, size, inv) end
+        entry.comp:K2_SetRelativeLocationAndRotation(loc, rot, false, {}, false)
     end
 
     local function build(world, gun, skin, pawn)
@@ -5849,6 +6921,8 @@ do
         end)
         local usedProc = false
         local pakDef = procState.pak[skin]
+        -- Een pak-regel met alleen geluiden (kip, borstel) houdt het eigen 3D-model.
+        if pakDef and not (pakDef.path or pakDef.paths) then pakDef = nil end
         local pakMeshes = pakDef and {} or nil
         if pakDef then
             for _, path in ipairs(pakDef.paths or { pakDef.path }) do
@@ -5869,7 +6943,7 @@ do
                 local statics = ue.GetGameplayStatics()
                 local transform = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = 0, Y = 0, Z = -100000 },
                     Scale3D = { X = 1, Y = 1, Z = 1 } }
-                for _, mesh in ipairs(pakMeshes) do
+                local function spawnMesh(mesh, tag)
                     local actor = statics:BeginDeferredActorSpawnFromClass(world,
                         StaticFindObject("/Script/Engine.StaticMeshActor"), transform, 1, nil)
                     if not valid(actor) then error("Could not create the model actor.", 0) end
@@ -5883,8 +6957,29 @@ do
                     model.parts[#model.parts + 1] = { actor = actor, comp = comp, def = { x = pakDef.x or 0,
                         y = pakDef.y or 0, z = pakDef.z or 0, sx = pakDef.scale or 1, sy = pakDef.scale or 1,
                         sz = pakDef.scale or 1, pitch = pakDef.pitch or 0, yaw = (pakDef.yaw or 0) + (pakDef.turn or 0), roll = pakDef.roll or 0,
-                        tag = pakDef.tag } }
+                        tag = tag, travel = pakDef.slide and pakDef.slide.travel } }
                     print(("[FnafSBTrainer] Blaster skin %s: pak model %s\n"):format(skin, mesh:GetFullName()))
+                    return comp
+                end
+                -- Blowback: zit de slede in hetzelfde model als het frame (G17), dan komt dat model
+                -- twee keer: één keer met de slede onzichtbaar (M_Invisible) en één keer met alleen de
+                -- slede zichtbaar; die kopie krijgt tag "slide" en schiet bij elk schot naar achteren.
+                local slide = pakDef.slide
+                local hidden = slide and procState.loadPak(procState.invisiblePath)
+                for index, mesh in ipairs(pakMeshes) do
+                    local comp = spawnMesh(mesh, pakDef.tag)
+                    if hidden and index == slide.mesh then
+                        local ok, problem = pcall(function()
+                            local slot = comp:GetMaterialIndex(FName(slide.slot))
+                            if slot < 0 then error("no material slot " .. slide.slot, 0) end
+                            local copy = spawnMesh(mesh, "slide")
+                            comp:SetMaterial(slot, hidden)
+                            for i = 0, copy:GetNumMaterials() - 1 do
+                                if i ~= slot then copy:SetMaterial(i, hidden) end
+                            end
+                        end)
+                        if not ok then print("[FnafSBTrainer] Blowback failed: " .. tostring(problem) .. string.char(10)) end
+                    end
                 end
                 -- Mondingsvuur: een los model bij de loop, alleen even zichtbaar bij een schot.
                 local flash = pakDef.flash and procState.loadPak(procState.flashPath)
@@ -6014,9 +7109,13 @@ do
         local now = os.clock()
         local dt = math.min(.1, now - last)
         last = now
-        if not enabled then return end
+        -- Alleen als een skin met vizier (ads) vastgehouden wordt; de scope leest dit.
+        _G.FnafSBTrainerIronSights = nil
         local ready, pawn, controller = pcall(player)
         if not ready or not gameReady() then return end
+        pcall(procState.cycleKey, pawn, controller, now)
+        pcall(procState.runLater, now)
+        if not enabled then return end
         local skin = menu.Get("blasterSkin", "skin") or "off"
         local gun = findBlaster(pawn)
         if skin == "off" or not skins[skin] or not gun then
@@ -6122,7 +7221,47 @@ do
         squeeze = math.max(0, squeeze - dt * (rate and 14 or 6))
         local wag = math.sin(now * (down and 14 or 3)) * (down and 35 or 12)
         local size, ox, oy, oz = settings()
-        for _, entry in ipairs(model.parts) do pcall(place, entry, size, ox, oy, oz, squeeze, wag) end
+        -- Over het vizier kijken (rechtermuisknop): het hele wapen draait recht in de kijkrichting
+        -- (zonder de "turn" van de heuphouding) en schuift zo dat het achterste vizier (ads.x/y/z)
+        -- recht voor het oog staat; de loop wijst dan precies naar het richtkruis.
+        local pakDef = procState.pak[skin]
+        local ads = pakDef and pakDef.ads
+        local aim
+        if ads then
+            _G.FnafSBTrainerIronSights = ads.zoom
+            local amount = _G.FnafSBTrainerAimAmount or 0
+            if amount > 0 and valid(model.anchor) then
+                local ok, problem = pcall(function()
+                    local anchor = model.anchor
+                    local camera = controller.PlayerCameraManager
+                    local eye, crot = camera:GetCameraLocation(), camera:GetCameraRotation()
+                    local at = anchor:K2_GetComponentLocation()
+                    local AF, AR, AU = anchor:GetForwardVector(), anchor:GetRightVector(), anchor:GetUpVector()
+                    -- Wereldvector naar de assen van de blaster.
+                    local function inAnchor(v)
+                        return { v[1] * AF.X + v[2] * AF.Y + v[3] * AF.Z, v[1] * AR.X + v[2] * AR.Y + v[3] * AR.Z,
+                            v[1] * AU.X + v[2] * AU.Y + v[3] * AU.Z }
+                    end
+                    local CF, CR, CU = aimMath.axes(crot.Pitch, crot.Yaw, crot.Roll)
+                    local cf, cr, cu = inAnchor(CF), inAnchor(CR), inAnchor(CU)
+                    local t = math.rad(pakDef.turn or 0)
+                    local c, s = math.cos(t), math.sin(t)
+                    local G = { { cf[1] * c - cr[1] * s, cf[2] * c - cr[2] * s, cf[3] * c - cr[3] * s },
+                        { cf[1] * s + cr[1] * c, cf[2] * s + cr[2] * c, cf[3] * s + cr[3] * c }, cu }
+                    local e = inAnchor({ eye.X - at.X, eye.Y - at.Y, eye.Z - at.Z })
+                    local sight = aimMath.mul(G, { ads.x * size, (ads.y or 0) * size, ads.z * size })
+                    aim = { G = G, amount = amount, pos = {
+                        e[1] + cf[1] * ads.eye - cu[1] * ads.drop - sight[1],
+                        e[2] + cf[2] * ads.eye - cu[2] * ads.drop - sight[2],
+                        e[3] + cf[3] * ads.eye - cu[3] * ads.drop - sight[3] } }
+                end)
+                if not ok and not procState.aimWarned then
+                    procState.aimWarned = true
+                    print("[FnafSBTrainer] Iron sights failed: " .. tostring(problem) .. string.char(10))
+                end
+            end
+        end
+        for _, entry in ipairs(model.parts) do pcall(place, entry, size, ox, oy, oz, squeeze, wag, aim) end
     end
 
     local function setSkins(show)
@@ -6146,7 +7285,7 @@ do
     end
 
     register("blasterSkin", "Fazblaster skin", "Equipment", {
-        { type = "checkbox", id = "show", label = "Replace the Fazblaster with a fun object (J cycles the skins)",
+        { type = "checkbox", id = "show", label = "Replace the Fazblaster with a fun object (J, or 2 / D-pad left while holding it, cycles the skins)",
             default = false, saveInProfile = true, onChange = setSkins },
         { type = "dropdown", id = "skin", label = "Skin", default = "chicken", options = {
             { label = "Off (normal Fazblaster)", value = "off" },
@@ -6162,7 +7301,34 @@ do
         row(number("y", "Left/right (cm)", 0, -40, 40), number("z", "Up/down (cm)", 0, -40, 40)),
     })
     RegisterKeyBind(Key.J, function() ExecuteInGameThread(function() pcall(cycle) end) end)
-    -- L: wapenlamp onder de MP5 aan/uit.
+    -- 2 of D-pad links (in de game: blaster pakken) terwijl je de blaster al even vasthoudt:
+    -- volgende skin. Bij het pakken zelf (nog geen 0,4 s vast) en bij inzoomen (D-pad links
+    -- wisselt dan het scope-zicht) doet de trainer niets.
+    procState.heldSince = nil
+    function procState.cycleKey(pawn, controller, now)
+        local gun = findBlaster(pawn)
+        local held = false
+        if gun then
+            local parent = gun:GetAttachParentActor()
+            held = valid(parent) and parent:GetAddress() == pawn:GetAddress()
+            pcall(function() if gun.bHidden then held = false end end)
+        end
+        -- Zelf de flank bepalen (nu ingedrukt, vorige tick niet): WasInputKeyJustPressed geldt maar
+        -- één beeld en de tick loopt om de 30 ms, dan werd een druk soms gemist.
+        local function down(key)
+            local ok, value = pcall(function() return controller:IsInputKeyDown({ KeyName = FName(key) }) end)
+            return ok and value == true
+        end
+        local isDown = down("Two") or down("Gamepad_DPad_Left")
+        local wasDown = procState.cycleDown
+        procState.cycleDown = isDown
+        if not held then procState.heldSince = nil; return end
+        procState.heldSince = procState.heldSince or now
+        if not isDown or wasDown then return end
+        if now - procState.heldSince < .4 or (_G.FnafSBTrainerAimAmount or 0) >= .5 then return end
+        cycle()
+    end
+    -- L: wapenlamp onder de MP5 en de G17 aan/uit.
     RegisterKeyBind(Key.L, function() procState.lampOn = not procState.lampOn end)
     -- Cijfertoetsen: 4 kip, 5 wc-borstel, 6 kat, 7 sniper, 8 worstenbroodje, 9 machinepistool,
     -- 0 Glock. Dezelfde toets nog eens: terug naar de gewone Fazblaster.
@@ -6186,6 +7352,155 @@ do
         end
     end)()
     LoopInGameThreadWithDelay(30, tick)
+end
+
+-- Eigen stemmen. Elke stemregel van de game loopt via BFL_Post:PostEventWithSubtitles_EnsureConstants
+-- met een Wwise-event dat naar de regel heet (FREDDY_00037, CHICA_00018_SearchingNormal). Staat er
+-- in het pak een opname met die naam (/Game/Mods/FnafSBTrainer/VO/<regel>), dan krijgt de game
+-- een leeg event (geen originele stem) en speelt de trainer de eigen opname. Chica op haar plek in
+-- de wereld (met afstandsdemping uit het pak), Freddy en Gregory gewoon in beeld (2D).
+do
+    local path = "/Game/Audio/BFL_Post.BFL_Post_C:PostEventWithSubtitles_EnsureConstants"
+    -- In de hook zelf niets laden of afspelen: laden midden in de stem-aanroep van de game liet de
+    -- game vastlopen. De hook dempt alleen (lijst hieronder = opnames in het pak) en zet de regel
+    -- in de wachtrij; de tick laadt en speelt hem een beeld later.
+    local voice = { registered = false, warned = {}, queue = {}, logged = 0, lines = {}, active = {} }
+    for who, ids in pairs({
+        CHICA = [[00001 00002 00003 00005 00005b 00006 00007 00008 00009 00010 00011 00012 00013 00014 00015
+00016 00016a 00017 00018 00019 00020 00021 00022 00023 00024 00025 00026]],
+        FREDDY = [[00001 00002 00003 00004 00005 00006 00007 00008 00009 00010 00011 00012 00013 00014 00014b
+00015 00016 00017 00018 00019 00020 00021 00022 00023 00024 00024a 00025 00025a 00026 00027
+00028 00029 00030 00031 00032 00033 00033b 00034 00035 00036 00037 00037a 00038 00039 00040
+00040a 00041 00042 00043 00044 00045 00046 00047 00048 00049 00050 00051 00052 00053 00054
+00055 00056 00057 00058 00059 00060 00061a 00062 00063 00064 00065 00066 00067 00068 00069
+00069a 00069b 00070 00071 00072 00073 00073a 00074 00075 00076 00077 00078 00079 00080 00081
+00082 00083 00084 00085 00086 00087 00087b 00088 00089 00090 00091 00091a 00091b 00091c 00092
+00093 00094 00095 00096 00097 00098 00099 00100 00101 00102 00103 00104 00105 00106 00107 00108
+00109 00110 00111 00112 00113 00114 00115 00116a 00117 00118 00119 00120 00121 00121a 00122
+00122a 00123 00124 00125 00126 00127 00128 00128a 00129 00130 00131 00132 00133 00134 00135
+00136 00137 00138 00139 00140 00141 00142 00143 00143a 00144 00145 00146 00147 00148 00149
+00150 00151 00152 00154 00155 00156 00157 00158 00159 00160 00161 00162 00163 00164 00165
+00165b 00166 00167 00168 00169 00169b 00170 00171 00172 00173 00174 00176 00177 00177b 00178
+00178b 00179 00180 00181 00182 00183 00184 00185 00186 00187 00188 00188a 00189 00190 00191
+00192 00193 00193b 00194 00195 00196 00197 00198 00199 00200 00201 00202 00203 00204 00205
+00206 00207 00208 00209 00210 00211 00212 00213 00214 00215 00217 00218 00219 00220 00221 00222
+00223 00224 00225 00226 00227 00228 00229 00230 00231 00232 00233 00234 00235 00235b 00236
+00237 00238 00239 00240 00241 00242 00243 00244 00245 00246 00247]],
+        GREGORY = [[00001 00002 00003 00004 00005 00006 00007 00008 00008_alt 00009 00010 00011 00012 00013 00014
+00015 00015a 00016 00017 00018 00019 00020 00021 00022 00023 00024 00025 00025a 00026 00027
+00028 00029 00030 00031 00032 00033 00034 00035 00036 00037 00038 00039 00040 00040a 00042
+00043 00044 00045 00046 00047 00048 00049 00050 00051 00052 00053 00054 00055 00056 00057 00058
+00059 00060 00061 00062 00062a 00063 00064 00065 00066 00067 00068 00069 00070 00071 00072
+00073 00074 00075 00076 00077 00078 00079 00080 00081 00082 00083 00084 00085 00086 00087 00088
+00089 00090 00091 00092 00093 00094 00095 00096 00096a 00097 00098 00099 00100 00101 00102
+00103 00104 00105 00106 00107 00108 00109 00110 00111 00112 00113 00114 00115 00116 00117 00118
+00119 00120 00121 00122 00124 00125 00126 00127 00127a 00128 00128b 00129 00130 00131 00132
+00133 00134 00135 00136 00136b 00137 00138 00139 00140 00141 00142 00143 00144 00146 00147
+00148 00149 00150 00151 00152 00153 00154 00156 00157 00158 00159 00159b 00160 00161]],
+    }) do
+        for id in ids:gmatch("%S+") do voice.lines[who .. "_" .. id] = who end
+    end
+    register("customVoices", "Custom voices", "World", {
+        { type = "checkbox", id = "on", label = "Replace the voices of Freddy, Gregory and Chica (needs the model pack)",
+            default = true, saveInProfile = true },
+        number("volume", "Voice volume (%)", 100, 0, 200),
+        { type = "checkbox", id = "killQuips", label = "Gregory makes a remark when he blows up a robot",
+            default = true, saveInProfile = true },
+    })
+    function voice.warn(key, message)
+        if voice.warned[key] then return end
+        voice.warned[key] = true
+        print("[FnafSBTrainer] Custom voices: " .. tostring(message) .. "\n")
+    end
+    -- Eerst de volledige eventnaam, dan de regel zonder achtervoegsel
+    -- (CHICA_00018_SearchingNormal -> CHICA_00018). Varianten als CHICA_00001_02 (gekakel) niet.
+    function voice.pick(name)
+        if voice.lines[name] then return name, voice.lines[name] end
+        local id, rest = name:match("^(%u+_%d+%a?)(_%a.*)$")
+        if id and rest and voice.lines[id] then return id, voice.lines[id] end
+    end
+    function voice.onPost(_, eventParam, actorParam)
+        if menu.Get("customVoices", "on") == false or not _G.FnafSBTrainerLoadPak then return end
+        local ok, problem = pcall(function()
+            local event = eventParam:get()
+            if not valid(event) then return end
+            local id, who = voice.pick(event:GetFName():ToString())
+            if not id then return end
+            local actor = actorParam:get()
+            -- Het event leeg maken hielp niet (de game postte het toch): na de aanroep stoppen.
+            voice.stopNext = { event = event, actor = actor }
+            voice.queue[#voice.queue + 1] = { id = id, who = who, actor = actor, event = event }
+        end)
+        if not ok then voice.warn("hook", problem) end
+    end
+    -- Na de aanroep: Wwise dit ene event laten stoppen (actie 0 = Stop), op het personage en
+    -- voor de zekerheid ook zonder personage (een 2D-regel hangt niet aan een actor).
+    function voice.afterPost()
+        local stop = voice.stopNext
+        voice.stopNext = nil
+        if not stop then return end
+        local ok, problem = pcall(function()
+            local statics = StaticFindObject("/Script/AkAudio.Default__AkGameplayStatics")
+            if not valid(statics) then error("AkGameplayStatics not found", 0) end
+            if valid(stop.actor) then statics:ExecuteActionOnEvent(stop.event, 0, stop.actor, 0, 0, 0) end
+            statics:ExecuteActionOnEvent(stop.event, 0, nil, 0, 0, 0)
+        end)
+        voice.lastStop = ok and "stopped" or tostring(problem)
+        if not ok then voice.warn("stop", "could not stop the original line: " .. tostring(problem)) end
+    end
+    -- Geluid elke keer opnieuw opzoeken: een eerder gevonden geluid kan opgeruimd zijn (crash).
+    function voice.play(job)
+        -- De na-aanroep van de hook draait niet altijd: stop het origineel hier nog eens.
+        if job.event then voice.stopNext = { event = job.event, actor = job.actor }; voice.afterPost() end
+        local sound = _G.FnafSBTrainerLoadPak(("/Game/Mods/FnafSBTrainer/VO/%s.%s"):format(job.id, job.id))
+        if not valid(sound) then voice.warn("missing " .. job.id, job.id .. " is not in the model pack"); return end
+        -- Eén regel tegelijk per personage. De game start bij één treffer soms drie regels binnen
+        -- een fractie van een seconde (Wwise speelt er daar maar één van): die extra's vallen weg.
+        -- Een latere regel onderbreekt de vorige.
+        local now = os.clock()
+        local last = voice.active[job.who]
+        if last and valid(last.audio) then
+            if now - last.at < .6 then return end
+            pcall(function() last.audio:Stop() end)
+        end
+        local volume = (tonumber(menu.Get("customVoices", "volume")) or 100) / 100
+        local statics = ue.GetGameplayStatics()
+        local audio
+        if job.who == "CHICA" and valid(job.actor) then
+            audio = statics:SpawnSoundAtLocation(job.actor, sound, job.actor:K2_GetActorLocation(),
+                { Pitch = 0, Yaw = 0, Roll = 0 }, volume * 1.6, 1, 0, nil, nil, true)
+        else
+            local ok, pawn = pcall(player)
+            local context = ok and pawn or job.actor
+            if not valid(context) then return end
+            audio = statics:SpawnSound2D(context, sound, volume * 1.2, 1, 0, nil, false, true)
+        end
+        voice.active[job.who] = { audio = audio, at = now }
+        if voice.logged < 5 then
+            voice.logged = voice.logged + 1
+            print(("[FnafSBTrainer] Custom voices: %s played (original: %s)\n"):format(job.id, tostring(voice.lastStop)))
+        end
+    end
+    function voice.tick()
+        if not voice.registered then
+            voice.registered = pcall(function()
+                local fn = StaticFindObject(path)
+                if not valid(fn) then error("not loaded") end
+            end)
+            if voice.registered then
+                local ok, message = pcall(RegisterHook, path, voice.onPost, voice.afterPost)
+                print("[FnafSBTrainer] Custom voices: " .. (ok and "hooked" or ("hook failed: " .. tostring(message))) .. "\n")
+            end
+        end
+        if #voice.queue == 0 then return end
+        local jobs = voice.queue
+        voice.queue = {}
+        for _, job in ipairs(jobs) do
+            local ok, problem = pcall(voice.play, job)
+            if not ok then voice.warn("play", problem) end
+        end
+    end
+    LoopInGameThreadWithDelay(50, voice.tick)
 end
 
 -- Minimap met de kaart van de Fazwatch. De kaart-widget van de game (FazwatchMapUI) kent de
@@ -6318,8 +7633,12 @@ do
             slot:SetOffsets({ Left = left, Top = top, Right = w, Bottom = h })
             return child, slot
         end
-        registerHudFrame((add(frame, "Border", "Edge", 0, 0, size + 20, size + 44))):SetBrushColor(rgba(1, .10, .16, .9))
-        add(frame, "Border", "Panel", 2, 2, size + 16, size + 40):SetBrushColor(rgba(.015, .005, .01, .9))
+        add(frame, "Border", "Panel", 2, 2, size + 16, size + 40):SetBrushColor(rgba(0, 0, 0, .5))
+        local edges = 0
+        _G.FnafSBTrainerHudOutline(function(kind, x, y, w, h)
+            edges = edges + 1
+            return add(frame, kind, "Edge" .. edges, x, y, w, h)
+        end, 0, 0, size + 20, size + 44, rgba(1, .10, .16, .9))
         local view = add(frame, "CanvasPanel", "View", 10, 10, size, size)
         pcall(function() view:SetClipping(1) end) -- alleen binnen het vierkant tekenen
         local image, imageSlot = add(view, "Image", "Map", 0, 0, 10, 10)

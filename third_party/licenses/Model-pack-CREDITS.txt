@@ -1,4 +1,4 @@
-FnafSBTrainer_P.pak (model pack) - credits and licenses
+﻿FnafSBTrainer_P.pak (model pack) - credits and licenses
 =======================================================
 
 MP5 A2 model
@@ -25,10 +25,32 @@ FN Ballista sniper rifle model
   Changes: scaled and re-textured for Unreal Engine 4 (smaller textures, own
   material instances).
 
+Cat model
+  "Lowpoly Cat Rig + Run Animation" by Daily Lowpoly (dailyfree3d)
+  https://sketchfab.com/3d-models/lowpoly-cat-rig-run-animation-c36df576c9ae4ed28e89069b1a2f427a
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Changes: imported as a static mesh (no rig or animation) and given a plain
+  dark material.
+
 Gunshot sounds (S_Shot9mm_A, S_Shot9mm_B)
   From "The Free Firearm Sound Library" (OpenGameArt.org)
   License: CC0 1.0 Universal (public domain)
   Changes: single shots cut from Walther PPQ recordings, normalized, saturated.
 
-Everything else in the pack (muzzle flash, lens glow, test pistol model, HUD icon)
-was made for this trainer and falls under the trainer's MIT license.
+Rubber chicken squeaks (S_Squeak_A-D), cat screeches (S_Cat_A-D), robot explosions (S_Boom_A-B)
+and toilet flush (S_Flush)
+  Generated for this trainer with ElevenLabs Sound Effects; trimmed and normalized.
+
+Chica hit reactions (S_Chica_A-B)
+  Generated for this trainer with ElevenLabs text-to-speech (library voice "Jade"); robot
+  echo and light distortion added.
+
+Voice lines for Freddy, Gregory and Chica (VO/FREDDY_*, VO/GREGORY_*, VO/CHICA_*)
+  New dialogue written for this trainer, spoken with ElevenLabs text-to-speech (library voices
+  "The Doc" for Freddy, "MarkieMark" for Gregory, "Jade" for Chica). Freddy and Chica get a robot
+  echo and light distortion; all lines trimmed and normalized.
+
+Everything else in the pack (muzzle flash, lens glow, test pistol model, HUD icons,
+invisible helper material) was made for this trainer and falls under the trainer's
+MIT license.

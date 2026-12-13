@@ -4009,14 +4009,8 @@ do
         end
         local tries = {}
         if event then
-            local statics = StaticFindObject("/Script/AkAudio.Default__AkGameplayStatics")
             tries[#tries + 1] = { "Wwise PostOnActor", function(target) event:PostOnActor(target, {}, 0, false) end, event }
-            if valid(statics) then
-                tries[#tries + 1] = { "Wwise PostEvent", function(target)
-                    statics:PostEvent(event, target, 0, {}, {}, false, "") end, event }
-                tries[#tries + 1] = { "Wwise PostEvent (short)", function(target)
-                    statics:PostEvent(event, target, 0, {}) end, event }
-            end
+            -- (AkGameplayStatics:PostEvent removed: called from Lua it crashed the game in Wwise)
         end
         if wave then
             tries[#tries + 1] = { "8-bit sound", function(target)
